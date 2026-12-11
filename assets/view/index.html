@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en" data-theme="obsidian">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Feature Map</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="app" class="fm-shell">
+    <!-- Full-bleed DPR-scaled 60fps Obsidian Constellation Canvas -->
+    <canvas id="constellation" class="fm-canvas" aria-label="Interactive feature constellation"></canvas>
+
+    <!-- Floating Top HUD -->
+    <header class="fm-hud-top" aria-label="Map controls">
+      <div class="fm-hud-left">
+        <button id="brand-home" class="fm-glass fm-brand" type="button" title="Reset view and filters">
+          <span class="fm-brand-orb" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+              <circle cx="12" cy="12" r="3.2" fill="currentColor"/>
+              <circle cx="5" cy="7" r="1.8" fill="currentColor" opacity="0.72"/>
+              <circle cx="19" cy="8" r="1.8" fill="currentColor" opacity="0.72"/>
+              <circle cx="7" cy="18" r="1.6" fill="currentColor" opacity="0.55"/>
+              <circle cx="18" cy="17" r="1.6" fill="currentColor" opacity="0.55"/>
+              <path d="M6.6 8.1 9.4 10.2M17.3 8.9 14.7 10.6M8.2 16.8 10.2 14.3M16.7 15.9 14.3 14.1" stroke="currentColor" stroke-width="1.2" opacity="0.5"/>
+            </svg>
+          </span>
+          <span class="fm-brand-stack">
+            <span id="workspace-title" class="fm-brand-name">Feature Map</span>
+            <span class="fm-brand-sub">CONSTELLATION</span>
+          </span>
+        </button>
+
+        <nav id="health-ribbon" class="fm-glass fm-ribbon" aria-label="Live health filters"></nav>
+      </div>
+
+      <div class="fm-hud-center">
+        <div id="lens-switcher" class="fm-glass fm-lenses" role="tablist" aria-label="Visualization lens">
+          <button type="button" role="tab" data-lens="areas" aria-selected="true">
+            <span>Areas</span><kbd>1</kbd>
+          </button>
+          <button type="button" role="tab" data-lens="health" aria-selected="false">
+            <span>Health</span><kbd>2</kbd>
+          </button>
+          <button type="button" role="tab" data-lens="blast" aria-selected="false">
+            <span>Blast Radius</span><kbd>3</kbd>
+          </button>
+          <button type="button" role="tab" data-lens="gaps" aria-selected="false">
+            <span>Coverage Gaps</span><kbd>4</kbd>
+          </button>
+        </div>
+      </div>
+
+      <div class="fm-hud-right">
+        <button id="cmdk-trigger" class="fm-glass fm-cmdk-btn" type="button" aria-label="Open command search (Cmd+K)">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="8.8" cy="8.8" r="5.8"/>
+            <path d="m13.3 13.3 4 4" stroke-linecap="round"/>
+          </svg>
+          <span class="fm-cmdk-placeholder">Search map…</span>
+          <kbd>⌘K</kbd>
+        </button>
+
+        <button id="tour-btn" class="fm-glass fm-action-btn" type="button" title="Play guided interactive constellation tour">
+          <span class="fm-tour-dot" aria-hidden="true"></span>
+          <span id="tour-btn-label">Tour</span>
+        </button>
+
+        <button id="theme-toggle" class="fm-glass fm-icon-btn" type="button" title="Toggle Obsidian / Paper theme" aria-label="Toggle theme">
+          <svg id="theme-icon-moon" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a7 7 0 1 0 8.8 8.8Z" stroke-linejoin="round"/>
+          </svg>
+          <svg id="theme-icon-sun" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" hidden>
+            <circle cx="10" cy="10" r="3.6"/>
+            <path d="M10 2.4v2M10 15.6v2M2.4 10h2M15.6 10h2M4.6 4.6l1.4 1.4M14 14l1.4 1.4M15.4 4.6 14 6M6 14l-1.4 1.4" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Floating Blast Radius / Active Filter Callout Pill -->
+    <div id="blast-banner" class="fm-blast-banner" hidden role="status" aria-live="polite"></div>
+
+    <!-- Hover Tooltip -->
+    <div id="tooltip" class="fm-tooltip" hidden role="tooltip"></div>
+
+    <!-- Bottom-Left Legend & Layer Controls -->
+    <footer class="fm-hud-bottom-left">
+      <div class="fm-glass fm-layers-bar" aria-label="Node and edge visibility">
+        <button type="button" class="fm-layer-chip" data-layer="features" aria-pressed="true">
+          <span class="fm-shape fm-shape-circle"></span>Features
+        </button>
+        <button type="button" class="fm-layer-chip" data-layer="resources" aria-pressed="true">
+          <span class="fm-shape fm-shape-square"></span>Infra
+        </button>
+        <button type="button" class="fm-layer-chip" data-layer="repos" aria-pressed="true">
+          <span class="fm-shape fm-shape-diamond"></span>Repos
+        </button>
+        <button type="button" class="fm-layer-chip" data-layer="edges" aria-pressed="true">
+          <span class="fm-shape fm-shape-edge"></span>Edges
+        </button>
+        <span class="fm-vsep" aria-hidden="true"></span>
+        <div id="legend-items" class="fm-legend-items"></div>
+      </div>
+    </footer>
+
+    <!-- Bottom-Center Tour Scrubber (shown when interactive tour is running) -->
+    <div id="tour-bar" class="fm-glass fm-tour-bar" hidden aria-label="Guided tour playback">
+      <button id="tour-play-pause" type="button" class="fm-tour-ctrl" aria-label="Pause or resume tour">❚❚</button>
+      <div class="fm-tour-info">
+        <div class="fm-tour-meta">
+          <span id="tour-beat-title" class="fm-tour-title">Constellation Overview</span>
+          <span id="tour-clock" class="fm-tour-clock">00:00 / 00:36</span>
+        </div>
+        <div id="tour-track" class="fm-tour-track" role="slider" aria-label="Tour progress" aria-valuemin="0" aria-valuemax="36" aria-valuenow="0" tabindex="0">
+          <div id="tour-fill" class="fm-tour-fill"></div>
+        </div>
+      </div>
+      <button id="tour-exit" type="button" class="fm-tour-ctrl" aria-label="Exit tour">✕</button>
+    </div>
+
+    <!-- Bottom-Right Zoom & Fit Controls -->
+    <div class="fm-hud-bottom-right">
+      <div class="fm-glass fm-zoom-controls" role="group" aria-label="Camera zoom">
+        <button id="zoom-in" type="button" title="Zoom in (+)">+</button>
+        <button id="zoom-out" type="button" title="Zoom out (−)">−</button>
+        <button id="zoom-fit" type="button" title="Fit constellation (0)">⊡</button>
+      </div>
+    </div>
+
+    <!-- Right-Hand 460px Frosted Glass Slide-Over Inspector Drawer -->
+    <aside id="drawer" class="fm-drawer" aria-hidden="true" aria-label="Node inspector"></aside>
+
+    <!-- Centered Cmd+K Command Palette Modal -->
+    <div id="palette-scrim" class="fm-palette-scrim" hidden>
+      <div id="palette" class="fm-palette" role="dialog" aria-modal="true" aria-label="Search feature map">
+        <div class="fm-palette-head">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="8.8" cy="8.8" r="5.8"/>
+            <path d="m13.3 13.3 4 4" stroke-linecap="round"/>
+          </svg>
+          <input id="palette-input" type="text" placeholder="Search features, routes, commands, code paths, infra, repos, or @owners…" autocomplete="off" spellcheck="false">
+          <kbd class="fm-palette-esc">ESC</kbd>
+        </div>
+        <div id="palette-results" class="fm-palette-results" role="listbox"></div>
+        <div class="fm-palette-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+          <span><kbd>↵</kbd> inspect &amp; fly</span>
+          <span><kbd>1</kbd>–<kbd>4</kbd> switch lens</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Status / Loading Toast -->
+    <div id="toast" class="fm-toast" hidden role="status"></div>
+    <div id="status-overlay" class="fm-status-overlay" hidden></div>
+  </div>
+
+  <!-- Zero-CDN local vendor libraries -->
+  <script src="/vendor/graphology-0.25.4.umd.min.js"></script>
+  <script src="/vendor/graphology-library-0.8.0.min.js"></script>
+  <script src="/vendor/sigma-3.0.0.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

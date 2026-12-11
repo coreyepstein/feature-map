@@ -1,0 +1,40 @@
+# resources/infra-queue-nats.yaml
+id: infra-queue-nats
+name: "NATS JetStream Event Bus"
+type: infra
+purpose: "Durable work queues and event fan-out for webhooks, agent job dispatch, and sync replication."
+owner: noah
+status: active
+runtime: "NATS JetStream (3-node Raft quorum)"
+dependencies: []
+used_by:
+  - infra-sandbox-pool
+  - service-agent-runtime
+  - service-sync-broker
+  - service-telemetry-ingest
+  - service-webhook-dispatcher
+deploys_from:
+  repo: meridian-workers
+  workflow: ".github/workflows/infra-nats.yml"
+  trigger: manual
+environments:
+  - name: prod
+    region: us-east-1
+    tier: messaging
+public_hosts: []
+health_check: "Stream ack latency and Raft quorum monitor"
+tags:
+  - nats
+  - queue
+  - events
+features:
+  - agents.scheduled-runs
+  - agents.subagent-handoff
+  - agents.workflow-dag
+  - deploy.cron-functions
+  - sync.backfill-worker
+  - sync.workspace-fanout
+  - webhooks.dead-letter-replay
+  - webhooks.emit-event
+  - webhooks.retry-delivery
+verified_at: "2026-12-09"

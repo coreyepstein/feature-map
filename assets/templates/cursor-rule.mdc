@@ -1,0 +1,15 @@
+---
+description: Keep the repository feature map accurate when reading, editing, or shipping code
+globs: "**/*"
+alwaysApply: true
+---
+
+# Feature Map Rules
+
+This workspace maintains plain-markdown feature records under `.feature-map/features/<area>/<id>.md` (or `feature-map.yaml`).
+
+- When a `<feature-card>` is shown before you read or edit code, use its linked features, shared consumers, and check commands before making changes.
+- If your code change alters what a feature does, moves/deletes files, or adds new source files, update the record with `feature-map annotate <id> ... --reindex`.
+- Never write secrets, tokens, connection strings, or signed URLs into feature records.
+- Only mark a feature `live` via `feature-map record-check` after a real end-to-end check actually passes.
+- Run `feature-map validate --reindex` before opening a PR or pushing to `main`.

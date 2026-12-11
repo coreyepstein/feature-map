@@ -1,0 +1,42 @@
+# resources/db-clickhouse-telemetry.yaml
+id: db-clickhouse-telemetry
+name: "ClickHouse Telemetry Warehouse"
+type: database
+purpose: "Columnar store for distributed traces, request histograms, webhook delivery logs, and 30-day canary history."
+owner: priya
+status: active
+runtime: "ClickHouse Cloud (ReplicatedMergeTree)"
+dependencies: []
+used_by:
+  - job-canary-runner
+  - service-telemetry-ingest
+deploys_from:
+  repo: meridian-workers
+  workflow: ".github/workflows/infra-telemetry.yml"
+  trigger: manual
+environments:
+  - name: prod
+    region: us-east-1
+    tier: analytics
+public_hosts: []
+health_check: "Synthetic ingest-to-query roundtrip check every 5m"
+tags:
+  - clickhouse
+  - telemetry
+  - analytics
+features:
+  - agents.eval-harness
+  - agents.trace-replay
+  - observability.anomaly-detect
+  - observability.canary-scheduler
+  - observability.error-grouping
+  - observability.incident-timeline
+  - observability.latency-histograms
+  - observability.log-search
+  - observability.metric-ingest
+  - observability.slo-burn-alerts
+  - observability.status-page
+  - observability.trace-explorer
+  - observability.usage-analytics
+  - webhooks.delivery-logs
+verified_at: "2026-12-09"

@@ -1,0 +1,43 @@
+# resources/service-agent-runtime.yaml
+id: service-agent-runtime
+name: "Agent Orchestration Runtime"
+type: service
+purpose: "Executes multi-step agent DAGs, dispatches tool calls into microVMs, and streams structured token events."
+owner: tara
+status: active
+runtime: "TypeScript + Rust scheduler"
+dependencies:
+  - infra-sandbox-pool
+  - infra-queue-nats
+  - db-redis-sessions
+used_by: []
+deploys_from:
+  repo: meridian-workers
+  workflow: ".github/workflows/deploy-agents.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: us-east-1
+    tier: ai
+public_hosts: []
+health_check: "Deterministic single-tool agent smoke run"
+tags:
+  - agents
+  - orchestration
+  - llm
+features:
+  - agents.approval-gates
+  - agents.context-compaction
+  - agents.eval-harness
+  - agents.file-artifacts
+  - agents.mcp-bridge
+  - agents.memory-store
+  - agents.model-fallback
+  - agents.sandbox-exec
+  - agents.scheduled-runs
+  - agents.subagent-handoff
+  - agents.token-streaming
+  - agents.tool-router
+  - agents.workflow-dag
+  - cli.agent-run
+verified_at: "2026-12-10"

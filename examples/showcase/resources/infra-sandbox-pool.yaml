@@ -1,0 +1,33 @@
+# resources/infra-sandbox-pool.yaml
+id: infra-sandbox-pool
+name: "MicroVM Agent Sandbox Pool"
+type: infra
+purpose: "Warm isolated Linux microVMs for deterministic agent tool execution and preview builds."
+owner: tara
+status: active
+runtime: "Firecracker MicroVM Fleet"
+dependencies:
+  - infra-queue-nats
+  - db-object-artifacts
+used_by:
+  - service-agent-runtime
+  - service-deploy-router
+deploys_from:
+  repo: meridian-workers
+  workflow: ".github/workflows/deploy-sandboxes.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: us-east-1
+    tier: compute
+public_hosts: []
+health_check: "Warm pool capacity and boot-time canary (<350ms)"
+tags:
+  - microvm
+  - agents
+  - isolation
+features:
+  - agents.browser-worker
+  - agents.sandbox-exec
+  - deploy.preview-envs
+verified_at: "2026-12-10"

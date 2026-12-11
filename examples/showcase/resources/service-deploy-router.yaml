@@ -1,0 +1,42 @@
+# resources/service-deploy-router.yaml
+id: service-deploy-router
+name: "Deploy Build & Traffic Router"
+type: service
+purpose: "Orchestrates immutable artifact builds, preview environments, canary weights, and atomic edge cutovers."
+owner: elena
+status: active
+runtime: "Rust control router + build runner"
+dependencies:
+  - infra-edge-cdn
+  - db-object-artifacts
+  - infra-sandbox-pool
+used_by: []
+deploys_from:
+  repo: meridian-api
+  workflow: ".github/workflows/deploy-router.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: us-east-1
+    tier: deploy
+public_hosts: []
+health_check: "Ephemeral preview publish and HTTP 200 verification"
+tags:
+  - deploy
+  - builds
+  - routing
+features:
+  - cli.deploy-promote
+  - cli.deploy-push
+  - deploy.artifact-registry
+  - deploy.blue-green-db
+  - deploy.build-cache
+  - deploy.canary-split
+  - deploy.cron-functions
+  - deploy.edge-publish
+  - deploy.edge-redirects
+  - deploy.git-hooks
+  - deploy.instant-rollback
+  - deploy.preview-envs
+  - deploy.tls-certs
+verified_at: "2026-12-10"

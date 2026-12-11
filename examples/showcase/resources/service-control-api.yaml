@@ -1,0 +1,46 @@
+# resources/service-control-api.yaml
+id: service-control-api
+name: "Core Control-Plane API"
+type: service
+purpose: "Authoritative API for organization settings, RBAC policies, releases, secrets metadata, and audit logs."
+owner: maya
+status: active
+runtime: "Rust / Axum API cluster"
+dependencies:
+  - db-postgres-primary
+used_by: []
+deploys_from:
+  repo: meridian-api
+  workflow: ".github/workflows/deploy-api.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: us-east-1
+    tier: core
+public_hosts:
+  - "api.meridiancloud.dev"
+health_check: "GET /v1/health + schema migration assertion"
+tags:
+  - api
+  - control-plane
+features:
+  - agents.budget-guardrails
+  - agents.prompt-registry
+  - agents.run-history
+  - auth.api-key-issuance
+  - auth.audit-log
+  - auth.ip-allowlist
+  - auth.org-invitations
+  - auth.org-rbac
+  - auth.scim-provisioning
+  - auth.sso-saml
+  - deploy.custom-domains
+  - deploy.env-secrets
+  - deploy.project-settings
+  - deploy.release-gates
+  - deploy.release-ledger
+  - observability.alert-routing
+  - observability.slo-config
+  - webhooks.endpoint-crud
+  - webhooks.subscription-filters
+verified_at: "2026-12-10"

@@ -1,0 +1,41 @@
+# resources/service-webhook-dispatcher.yaml
+id: service-webhook-dispatcher
+name: "Webhook Delivery Dispatcher"
+type: service
+purpose: "Signs outbound webhook payloads with HMAC, enforces circuit breakers, and schedules exponential retry backoffs."
+owner: noah
+status: active
+runtime: "Rust async worker pool"
+dependencies:
+  - infra-queue-nats
+  - db-redis-sessions
+  - db-object-artifacts
+used_by: []
+deploys_from:
+  repo: meridian-workers
+  workflow: ".github/workflows/deploy-webhooks.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: us-east-1
+    tier: workers
+public_hosts: []
+health_check: "Loopback webhook receipt and signature verifier"
+tags:
+  - webhooks
+  - delivery
+  - hmac
+features:
+  - cli.webhooks-listen
+  - webhooks.batch-fanout
+  - webhooks.circuit-breaker
+  - webhooks.dead-letter-replay
+  - webhooks.dead-letter-vault
+  - webhooks.dedupe-guard
+  - webhooks.emit-event
+  - webhooks.endpoint-verify
+  - webhooks.hmac-signing
+  - webhooks.local-tunnel
+  - webhooks.payload-transforms
+  - webhooks.retry-delivery
+verified_at: "2026-12-10"

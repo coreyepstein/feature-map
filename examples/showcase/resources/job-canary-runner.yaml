@@ -1,0 +1,32 @@
+# resources/job-canary-runner.yaml
+id: job-canary-runner
+name: "Scheduled E2E Canary Runner"
+type: scheduled-job
+purpose: "Runs end-to-end production canaries against live endpoints and records pass/fail telemetry to ClickHouse."
+owner: priya
+status: active
+runtime: "GitHub Actions + Worker Cron (every 15m)"
+dependencies:
+  - service-telemetry-ingest
+  - db-clickhouse-telemetry
+used_by: []
+deploys_from:
+  repo: meridian-workers
+  workflow: ".github/workflows/canary-cron.yml"
+  trigger: schedule
+environments:
+  - name: prod
+    region: us-east-1
+    tier: verification
+public_hosts: []
+health_check: "Self-heartbeat recorded to ClickHouse every 15m"
+tags:
+  - canary
+  - e2e
+  - cron
+features:
+  - observability.anomaly-detect
+  - observability.canary-scheduler
+  - observability.slo-burn-alerts
+  - observability.synthetic-regions
+verified_at: "2026-12-10"

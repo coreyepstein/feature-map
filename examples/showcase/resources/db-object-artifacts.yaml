@@ -1,0 +1,40 @@
+# resources/db-object-artifacts.yaml
+id: db-object-artifacts
+name: "Object Artifact & Snapshot Store"
+type: database
+purpose: "Immutable storage for build artifacts, CRDT compacted snapshots, agent workspace bundles, and dead-letter payloads."
+owner: lucas
+status: active
+runtime: "S3-compatible Regional Object Storage"
+dependencies: []
+used_by:
+  - infra-sandbox-pool
+  - service-deploy-router
+  - service-sync-broker
+  - service-webhook-dispatcher
+deploys_from:
+  repo: meridian-api
+  workflow: ".github/workflows/infra-storage.yml"
+  trigger: manual
+environments:
+  - name: prod
+    region: us-east-1
+    tier: storage
+public_hosts: []
+health_check: "Signed HEAD and checksum read canary"
+tags:
+  - storage
+  - artifacts
+  - snapshots
+features:
+  - agents.file-artifacts
+  - agents.memory-store
+  - billing.invoice-generation
+  - deploy.artifact-registry
+  - deploy.build-cache
+  - sync.blob-chunking
+  - sync.conflict-resolve
+  - sync.replay-inspector
+  - sync.snapshot-compaction
+  - webhooks.dead-letter-vault
+verified_at: "2026-12-09"

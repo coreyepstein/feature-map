@@ -1,0 +1,32 @@
+# resources/pkg-sdk-ts.yaml
+id: pkg-sdk-ts
+name: "Meridian TypeScript SDK"
+type: package
+purpose: "Typed client library for auth, real-time sync subscriptions, agent streaming, and webhook signature checks."
+owner: sam
+status: active
+runtime: "Published npm package (@meridian/sdk)"
+dependencies: []
+used_by: []
+deploys_from:
+  repo: meridian-sdk
+  workflow: ".github/workflows/publish-sdk.yml"
+  trigger: tag
+environments:
+  - name: prod
+    region: global
+    tier: registry
+public_hosts: []
+health_check: "Published tarball integration smoke test"
+tags:
+  - sdk
+  - typescript
+  - npm
+features:
+  - agents.tool-router
+  - cli.dev-server
+  - cli.init
+  - sync.e2e-encryption
+  - sync.offline-queue
+  - webhooks.hmac-signing
+verified_at: "2026-12-08"

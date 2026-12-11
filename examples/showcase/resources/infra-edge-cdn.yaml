@@ -1,0 +1,38 @@
+# resources/infra-edge-cdn.yaml
+id: infra-edge-cdn
+name: "Global Edge CDN & Anycast Router"
+type: infra
+purpose: "Anycast TLS termination, edge caching, canary traffic splitting, and custom domain routing."
+owner: elena
+status: active
+runtime: "Edge Worker PoPs (42 regions)"
+dependencies: []
+used_by:
+  - app-meridian-console
+  - service-deploy-router
+deploys_from:
+  repo: meridian-web
+  workflow: ".github/workflows/deploy-edge.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: global
+    tier: edge
+public_hosts:
+  - "edge.meridiancloud.dev"
+  - "app.meridiancloud.dev"
+health_check: "Multi-region synthetic HTTP/3 probe"
+tags:
+  - cdn
+  - edge
+  - tls
+features:
+  - cli.self-update
+  - deploy.canary-split
+  - deploy.custom-domains
+  - deploy.edge-publish
+  - deploy.edge-redirects
+  - deploy.instant-rollback
+  - deploy.tls-certs
+  - observability.status-page
+verified_at: "2026-12-10"

@@ -1,0 +1,43 @@
+# resources/service-auth-gateway.yaml
+id: service-auth-gateway
+name: "Auth Edge Verification Gateway"
+type: service
+purpose: "Verifies JWTs, passkey assertions, OAuth tokens, and API key hashes against Redis edge cache."
+owner: devon
+status: active
+runtime: "Rust / Axum stateless replicas"
+dependencies:
+  - db-redis-sessions
+used_by:
+  - app-meridian-console
+deploys_from:
+  repo: meridian-api
+  workflow: ".github/workflows/deploy-auth.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: us-east-1
+    tier: core
+public_hosts:
+  - "auth.meridiancloud.dev"
+health_check: "GET /healthz + synthetic token roundtrip"
+tags:
+  - auth
+  - jwt
+  - gateway
+features:
+  - auth.device-flow
+  - auth.magic-link
+  - auth.mfa-totp
+  - auth.oauth-oidc
+  - auth.passkeys-webauthn
+  - auth.rate-limiter
+  - auth.service-accounts
+  - auth.session-verify
+  - auth.step-up-approval
+  - auth.token-revocation
+  - cli.billing-status
+  - cli.env-pull
+  - cli.login
+  - cli.whoami
+verified_at: "2026-12-10"

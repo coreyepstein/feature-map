@@ -1,0 +1,41 @@
+name: Feature Map Audit
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  feature-map-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install feature-map
+        run: curl -fsSL https://github.com/coreyepstein/feature-map/releases/latest/download/install.sh | bash
+
+      - name: Validate feature records and index
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          feature-map validate
+          feature-map index --check
+
+      - name: Audit claimed paths
+        if: github.event_name == 'push'
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          feature-map audit --paths --strict
+
+      - name: Audit pull request for deleted claimed paths
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          feature-map audit --pr "${{ github.repository }}#${{ github.event.pull_request.number }}" --strict

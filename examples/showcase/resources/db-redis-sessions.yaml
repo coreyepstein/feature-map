@@ -1,0 +1,44 @@
+# resources/db-redis-sessions.yaml
+id: db-redis-sessions
+name: "Redis Session & Fan-Out Cluster"
+type: database
+purpose: "Low-latency session cache, token revocation bloom filter, rate-limit counters, and sync pub/sub coordination."
+owner: devon
+status: active
+runtime: "Redis 7 Cluster (TLS, 3 shards)"
+dependencies: []
+used_by:
+  - service-agent-runtime
+  - service-auth-gateway
+  - service-sync-broker
+  - service-webhook-dispatcher
+deploys_from:
+  repo: meridian-sync
+  workflow: ".github/workflows/infra-redis.yml"
+  trigger: manual
+environments:
+  - name: prod
+    region: us-east-1
+    tier: primary
+public_hosts: []
+health_check: "Cluster slot heartbeat and pub/sub latency probe"
+tags:
+  - redis
+  - cache
+  - pubsub
+features:
+  - agents.token-streaming
+  - auth.device-flow
+  - auth.magic-link
+  - auth.mfa-totp
+  - auth.passkeys-webauthn
+  - auth.rate-limiter
+  - auth.session-verify
+  - auth.token-revocation
+  - sync.checkpoint-cursor
+  - sync.delta-stream
+  - sync.presence-channels
+  - webhooks.circuit-breaker
+  - webhooks.dedupe-guard
+  - webhooks.retry-delivery
+verified_at: "2026-12-09"

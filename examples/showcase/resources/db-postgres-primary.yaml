@@ -1,0 +1,42 @@
+# resources/db-postgres-primary.yaml
+id: db-postgres-primary
+name: "Primary PostgreSQL Cluster"
+type: database
+purpose: "Transactional system of record for workspaces, billing ledger, RBAC grants, webhook endpoints, and release metadata."
+owner: maya
+status: active
+runtime: "PostgreSQL 16 (Multi-AZ Primary + Read Replica)"
+dependencies: []
+used_by:
+  - service-billing-engine
+  - service-control-api
+deploys_from:
+  repo: meridian-api
+  workflow: ".github/workflows/infra-db.yml"
+  trigger: manual
+environments:
+  - name: prod
+    region: us-east-1
+    tier: primary
+public_hosts: []
+health_check: "Read/write canary query via control-plane health probe"
+tags:
+  - postgres
+  - sql
+  - tier-0
+features:
+  - agents.run-history
+  - auth.audit-log
+  - auth.org-rbac
+  - auth.sso-saml
+  - billing.checkout
+  - billing.invoice-generation
+  - billing.refund-processing
+  - billing.spend-caps
+  - billing.subscription-lifecycle
+  - billing.usage-ledger
+  - deploy.custom-domains
+  - deploy.release-ledger
+  - observability.slo-config
+  - webhooks.endpoint-crud
+verified_at: "2026-12-09"

@@ -1,0 +1,14 @@
+# Non-feature code ignored by feature-map ownership coverage checks
+version: 1
+ignore:
+  - "*_test.rs"
+  - "*.test.ts"
+  - "*.spec.ts"
+  - "*.stories.tsx"
+  - "tests/"
+  - "fixtures/"
+  - "migrations/"
+  - "scripts/"
+  - "benchmarks/"
+  - "meridian-web:public/"
+  - "meridian-sdk:examples/"

@@ -1,0 +1,43 @@
+# resources/service-billing-engine.yaml
+id: service-billing-engine
+name: "Billing & Metering Engine"
+type: service
+purpose: "Processes hosted checkout sessions, tax calculations, metered usage rollups, invoicing, and entitlements."
+owner: maya
+status: active
+runtime: "TypeScript / Node 22 worker + API"
+dependencies:
+  - db-postgres-primary
+used_by: []
+deploys_from:
+  repo: meridian-api
+  workflow: ".github/workflows/deploy-billing.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: us-east-1
+    tier: core
+public_hosts:
+  - "billing.meridiancloud.dev"
+health_check: "Hosted checkout sandbox canary"
+tags:
+  - billing
+  - payments
+  - metering
+features:
+  - billing.checkout
+  - billing.coupon-redemption
+  - billing.credit-grants
+  - billing.customer-portal
+  - billing.dunning-recovery
+  - billing.entitlements
+  - billing.invoice-generation
+  - billing.plan-catalog
+  - billing.refund-processing
+  - billing.seat-allocation
+  - billing.spend-caps
+  - billing.stripe-reconcile
+  - billing.subscription-lifecycle
+  - billing.tax-calc
+  - billing.usage-ledger
+verified_at: "2026-12-10"

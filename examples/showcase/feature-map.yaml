@@ -1,0 +1,48 @@
+version: 1
+workspace:
+  name: "Meridian Cloud"
+  slug: meridian-cloud
+  description: "Public showcase feature map for Meridian Cloud — a multi-repo developer platform."
+paths:
+  features: features
+  resources: resources
+  ignore: ignore.yaml
+  repos: repos.md
+repos:
+  - name: meridian-web
+    description: "Next.js control console, hosted checkout, docs, and status portal"
+  - name: meridian-api
+    description: "Rust and TypeScript core control-plane API, auth, billing, and deploy orchestration"
+  - name: meridian-sync
+    description: "Rust real-time CRDT delta broker, WebSocket gateway, and snapshot storage engine"
+  - name: meridian-cli
+    description: "Rust developer CLI (`meridian`) for local dev, deploys, logs, and agent runs"
+  - name: meridian-sdk
+    description: "TypeScript and Python client SDKs (`@meridian/sdk`, `meridian-py`)"
+  - name: meridian-workers
+    description: "Async execution fleet for webhook delivery, agent sandboxes, billing metering, and canaries"
+areas:
+  - id: auth
+    name: "Authentication & Access"
+    description: "Identity, SSO/SAML, sessions, API keys, RBAC, passkeys, and org security controls."
+  - id: billing
+    name: "Billing & Monetization"
+    description: "Hosted checkout, subscriptions, metered usage, tax calculation, invoicing, and entitlements."
+  - id: sync
+    name: "Real-Time Sync"
+    description: "CRDT delta streaming, offline queues, conflict resolution, snapshots, and multi-region fan-out."
+  - id: agents
+    name: "Agent Runtime"
+    description: "Sandboxed agent execution, tool calling, workflow DAGs, memory, evals, and approval guardrails."
+  - id: webhooks
+    name: "Webhooks & Events"
+    description: "Signed event delivery, retries, dead-letter replay, payload filtering, and circuit breakers."
+  - id: deploy
+    name: "Deploy & Edge"
+    description: "Preview environments, edge routing, blue-green cutovers, rollbacks, TLS, and build caching."
+  - id: cli
+    name: "Developer CLI"
+    description: "Local dev server, deployment pushes, log tailing, secret sync, diagnostics, and completions."
+  - id: observability
+    name: "Observability & SLOs"
+    description: "Live traces, latency histograms, error grouping, synthetic canaries, and SLO burn alerts."

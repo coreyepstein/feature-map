@@ -1,0 +1,42 @@
+# resources/app-meridian-console.yaml
+id: app-meridian-console
+name: "Meridian Web Console"
+type: app
+purpose: "Customer-facing web application for managing workspaces, live deployments, agent traces, and billing."
+owner: sam
+status: active
+runtime: "Next.js 15 on Edge + Node runtime"
+dependencies:
+  - infra-edge-cdn
+  - service-auth-gateway
+used_by: []
+deploys_from:
+  repo: meridian-web
+  workflow: ".github/workflows/deploy-console.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: global
+    tier: web
+public_hosts:
+  - "app.meridiancloud.dev"
+health_check: "Playwright login and dashboard render canary"
+tags:
+  - web
+  - console
+  - nextjs
+features:
+  - agents.trace-replay
+  - auth.oauth-oidc
+  - auth.session-inspector
+  - billing.cost-forecast
+  - billing.customer-portal
+  - deploy.build-logs
+  - deploy.project-settings
+  - observability.incident-timeline
+  - observability.latency-histograms
+  - observability.trace-explorer
+  - observability.usage-analytics
+  - webhooks.delivery-logs
+  - webhooks.schema-catalog
+verified_at: "2026-12-10"

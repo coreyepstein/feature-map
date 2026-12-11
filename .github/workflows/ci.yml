@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    name: Format, clippy, test, and scrub
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        run: cargo test
+      - name: Hygiene check (no local paths or leaked tokens)
+        run: |
+          set -euo pipefail
+          PATTERN='(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|xoxb-[0-9A-Za-z-]+|sk-[A-Za-z0-9]{20,})'
+          if git grep -E "$PATTERN" -- . ':!.github/workflows/ci.yml' ':!src/records.rs' ':!tests/'; then
+            echo "ERROR: hygiene check found hardcoded local path or token-like string" >&2
+            exit 1
+          fi
+          echo "Hygiene check passed (0 matches)."

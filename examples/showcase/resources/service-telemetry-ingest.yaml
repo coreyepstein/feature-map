@@ -1,0 +1,39 @@
+# resources/service-telemetry-ingest.yaml
+id: service-telemetry-ingest
+name: "OTLP Telemetry Ingest Pipeline"
+type: service
+purpose: "Accepts OpenTelemetry traces, structured logs, and high-cardinality metrics before batching to ClickHouse."
+owner: priya
+status: active
+runtime: "Rust OTLP collector fleet"
+dependencies:
+  - db-clickhouse-telemetry
+  - infra-queue-nats
+used_by:
+  - job-canary-runner
+deploys_from:
+  repo: meridian-workers
+  workflow: ".github/workflows/deploy-telemetry.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: us-east-1
+    tier: observability
+public_hosts:
+  - "ingest.meridiancloud.dev"
+health_check: "Synthetic span ingestion check"
+tags:
+  - otlp
+  - traces
+  - metrics
+features:
+  - cli.logs-tail
+  - cli.tui-monitor
+  - deploy.build-logs
+  - observability.audit-stream-export
+  - observability.blast-radius-api
+  - observability.error-grouping
+  - observability.log-search
+  - observability.metric-ingest
+  - observability.profiling-flamegraph
+verified_at: "2026-12-10"

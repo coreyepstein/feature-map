@@ -1,0 +1,47 @@
+# resources/service-sync-broker.yaml
+id: service-sync-broker
+name: "Real-Time CRDT Sync Broker"
+type: service
+purpose: "Multiplexes live document delta streams, vector-clock merges, and presence channels across connected clients."
+owner: lucas
+status: active
+runtime: "Rust / Tokio WebSocket cluster"
+dependencies:
+  - db-redis-sessions
+  - db-object-artifacts
+  - infra-queue-nats
+used_by: []
+deploys_from:
+  repo: meridian-sync
+  workflow: ".github/workflows/deploy-sync.yml"
+  trigger: push
+environments:
+  - name: prod
+    region: us-east-1
+    tier: realtime
+public_hosts:
+  - "sync.meridiancloud.dev"
+health_check: "Two-client WebSocket delta roundtrip canary"
+tags:
+  - sync
+  - crdt
+  - websocket
+features:
+  - cli.sync-watch
+  - sync.backfill-worker
+  - sync.blob-chunking
+  - sync.branch-preview
+  - sync.checkpoint-cursor
+  - sync.conflict-resolve
+  - sync.delta-stream
+  - sync.e2e-encryption
+  - sync.offline-queue
+  - sync.presence-channels
+  - sync.quota-backpressure
+  - sync.replay-inspector
+  - sync.schema-migrations
+  - sync.selective-pinning
+  - sync.snapshot-compaction
+  - sync.vector-clocks
+  - sync.workspace-fanout
+verified_at: "2026-12-10"

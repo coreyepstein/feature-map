@@ -1,0 +1,25 @@
+Third-Party Notices
+===================
+
+This distribution embeds the following open-source libraries and fonts for
+offline local rendering in `feature-map view`:
+
+1. Sigma.js (v3.0.0)
+   License: MIT License
+   Full license text: assets/view/vendor/LICENSE-sigma.txt
+
+2. Graphology (v0.25.4)
+   License: MIT License
+   Full license text: assets/view/vendor/LICENSE-graphology.txt
+
+3. Graphology Standard Library (v0.8.0)
+   License: MIT License
+   Full license text: assets/view/vendor/LICENSE-graphology-library.txt
+
+4. Geist Variable Font
+   License: SIL Open Font License 1.1 (OFL-1.1)
+   Full license text: assets/view/fonts/Geist-OFL-1.1.txt
+
+5. Fraunces Variable Font
+   License: SIL Open Font License 1.1 (OFL-1.1)
+   Full license text: assets/view/fonts/Fraunces-OFL-1.1.txt
