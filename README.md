@@ -1,12 +1,37 @@
 # feature-map
 
-A living map of product features, ownership, file paths, and check health — stored as plain Markdown files in your repository and wired directly into your coding agents.
+[![Release](https://img.shields.io/github/v/release/coreyepstein/feature-map?style=flat-square&color=3dd68c)](https://github.com/coreyepstein/feature-map/releases/tag/v0.1.0)
+[![CI](https://img.shields.io/github/actions/workflow/status/coreyepstein/feature-map/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/coreyepstein/feature-map/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![Live Demo](https://img.shields.io/badge/live%20demo-Meridian%20Cloud-5b9dff?style=flat-square)](https://coreyepstein.github.io/feature-map/)
 
-`feature-map` is a single, self-contained Rust binary with zero runtime dependencies. It maps source paths to feature records, keeps records in sync with git diffs and GitHub Actions checks, serves a local interactive graph viewer, exposes an MCP server, and runs 7 fast inline hooks across Claude Code, Codex, Cursor, Antigravity, and OpenCode.
+<p align="center">
+  <a href="https://coreyepstein.github.io/feature-map/">
+    <img src="docs/hero.png" alt="feature-map interactive constellation overview" width="100%">
+  </a>
+</p>
+
+**[Explore the live interactive demo →](https://coreyepstein.github.io/feature-map/)** (142 features, 18 infrastructure resources, 6 repos — zero install, runs in your browser)
+
+---
+
+Repos organize software by files, directories, and services. `feature-map` organizes software by what a user, agent, or bot can actually do.
+
+It stores one plain Markdown record per feature in git and keeps the map wired into your coding agents in flow:
+
+- **Built for agents to read and update in flow:** Before an edit, a `~5 ms` in-process hook injects a compact `<= 600`-byte `<feature-card>` with ownership, related features, and check status — zero prompt bloat, fail-open by default, advisory unless you opt into strict gating.
+- **One shared graph for every engineering signal:** Harnesses and MCP tools, narrow real-use checks and canaries, production telemetry, deploys, user feedback, and usage versus risk all attach to the same feature ID.
+- **Single self-contained Rust binary:** `4.96 MiB` with zero runtime dependencies, working across single-repo checkouts, multi-repo workspaces, and git worktrees.
 
 ## Install
 
-### macOS & Linux
+### Homebrew (macOS & Linux)
+
+```bash
+brew install coreyepstein/tap/feature-map
+```
+
+### Shell script (macOS & Linux)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/coreyepstein/feature-map/main/scripts/install.sh | bash
@@ -20,7 +45,13 @@ Downloads the release tarball from GitHub Releases, verifies its SHA-256 checksu
 irm https://raw.githubusercontent.com/coreyepstein/feature-map/main/scripts/install.ps1 | iex
 ```
 
-### From source (Cargo)
+### Cargo
+
+```bash
+cargo install feature-map
+```
+
+Or build directly from a local clone:
 
 ```bash
 cargo install --path .
@@ -46,6 +77,32 @@ feature-map validate                        # Enforce schema, invariants, and se
 feature-map overlaps                        # Find paths claimed by more than one feature
 feature-map view --open                     # Open interactive graph viewer on localhost
 ```
+
+## Interactive Graph Viewer
+
+<p align="center">
+  <a href="https://coreyepstein.github.io/feature-map/">
+    <img src="docs/demo.gif" alt="feature-map pre-edit hook, health lens, and blast radius preview" width="100%">
+  </a>
+</p>
+
+```bash
+feature-map view --open
+```
+
+Launches a local HTTP server bound strictly to `127.0.0.1` (with `Host` header validation rejecting non-localhost requests with `403`). Renders features, optional infrastructure resources (`.feature-map/resources/*.yaml`), repositories, and typed edges (`depends_on`, `dependencies`, `runs_on`, `in_repo`, `deploys_from`, `shared_path`) in an interactive Obsidian / Paper constellation UI with `⌘K` search, Blast Radius shockwave tracing, Health and Coverage Gaps lenses, and a guided tour — fully offline with bundled Graphology + Sigma assets and zero CDN requests.
+
+Options: `--port <n>` (`0` picks an ephemeral port and prints it), `--open`, `--title "<name>"`.
+
+### Try the interactive showcase
+
+Open the hosted **[Meridian Cloud live demo](https://coreyepstein.github.io/feature-map/)**, or run the exact same fixture locally (142 features across 8 product areas, 18 infrastructure resources, and 6 repositories):
+
+```bash
+feature-map view --config examples/showcase/feature-map.yaml --open
+```
+
+Press `3` (**Blast Radius**) and select **Primary PostgreSQL Cluster** (`db-postgres-primary`) to trace all 42 downstream features across 7 areas (14 direct, 20 via services, 8 transitive), or run `feature-map health --config examples/showcase/feature-map.yaml` from the terminal.
 
 ## Single-Repo vs. Multi-Repo
 
@@ -135,6 +192,8 @@ Start the stdio JSON-RPC 2.0 server with:
 feature-map mcp
 ```
 
+mcp-name: io.github.coreyepstein/feature-map
+
 ### Tools
 
 - `feature_map_search` — Ranked full-text and prefix search over features
@@ -150,26 +209,6 @@ feature-map mcp
 
 - `feature-map://index` — The compiled `feature-map-index.v1` JSON index
 - `feature-map://feature/<id>` — Individual feature record Markdown
-
-## Interactive Graph Viewer
-
-```bash
-feature-map view --open
-```
-
-Launches a local HTTP server bound strictly to `127.0.0.1` (with `Host` header validation rejecting non-localhost requests with `403`). Renders features, optional infrastructure resources (`.feature-map/resources/*.yaml`), repositories, and typed edges (`depends_on`, `dependencies`, `runs_on`, `in_repo`, `deploys_from`, `shared_path`) in an interactive Obsidian / Paper constellation UI with `⌘K` search, Blast Radius shockwave tracing, Health and Coverage Gaps lenses, and a guided tour — fully offline with bundled Graphology + Sigma assets and zero CDN requests.
-
-Options: `--port <n>` (`0` picks an ephemeral port and prints it), `--open`, `--title "<name>"`.
-
-### Try the interactive showcase
-
-Explore the included **Meridian Cloud** multi-repo fixture (142 features across 8 product areas, 18 infrastructure resources, and 6 repositories):
-
-```bash
-feature-map view --config examples/showcase/feature-map.yaml --open
-```
-
-Press `3` (**Blast Radius**) and select **Primary PostgreSQL Cluster** (`db-postgres-primary`) to trace all 42 downstream features across 7 areas (14 direct, 20 via services, 8 transitive), or run `feature-map health --config examples/showcase/feature-map.yaml` from the terminal.
 
 ## CLI Reference
 
