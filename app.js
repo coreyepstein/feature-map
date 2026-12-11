@@ -1,8 +1,8 @@
-/* Feature Map — Unified Obsidian Constellation UI
+/* Feature Map — Monochrome Swiss Star-Chart UI
    Zero-CDN, DPR-scaled 60fps Canvas 2D renderer powered by Graphology for
    community clustering, ForceAtlas2 layout, and multi-hop blast-radius BFS.
-   Supports both compact array-edge /api/graph payloads and clean nodes/edges
-   schemas, with graceful static fallback to ./graph.json. */
+   Compatible with /api/graph (./api/graph), ./graph.json fallback,
+   and POST ./api/positions layout persistence. */
 
 (async function () {
   "use strict";
@@ -37,6 +37,19 @@
     return el;
   }
 
+  function svgEl(tag, attrs, ...kids) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    if (attrs) {
+      for (const k in attrs) {
+        if (attrs[k] != null) el.setAttribute(k, String(attrs[k]));
+      }
+    }
+    for (const c of kids.flat(2)) {
+      if (c != null) el.append(c);
+    }
+    return el;
+  }
+
   function hashStr(s) {
     let hval = 2166136261;
     for (let i = 0; i < s.length; i++) {
@@ -67,7 +80,7 @@
 
   function rgba(hex, alpha) {
     const [r, g, b] = hexToRgb(hex);
-    return `rgba(${r},${g},${b},${alpha})`;
+    return `rgba(${r},${g},${b},${clamp(alpha, 0, 1)})`;
   }
 
   function relTime(iso) {
@@ -79,6 +92,48 @@
     if (diff < 3600) return `${Math.round(diff / 60)}m ago`;
     if (diff < 86400) return `${Math.round(diff / 3600)}h ago`;
     return `${Math.round(diff / 86400)}d ago`;
+  }
+
+  /* ---------- Strict Monochrome Swiss + Surgical 2-Color Palette ---------- */
+  const THEME_PALETTE = {
+    obsidian: {
+      bg: "#000000",
+      panel: "#060606",
+      ink: "#ffffff",
+      pass: "#63d693",
+      fail: "#f2665f",
+      failSoft: "#f7a49f",
+      never: "rgba(255,255,255,0.42)",
+      nocheck: "rgba(255,255,255,0.78)",
+      retired: "rgba(255,255,255,0.28)",
+      serviceStroke: "rgba(255,255,255,0.52)",
+      repoStroke: "rgba(255,255,255,0.38)",
+      haloRgb: "255,255,255",
+      edgeRgb: "255,255,255",
+      labelInk: "255,255,255",
+      shadowBg: "rgba(0,0,0,0.92)",
+    },
+    paper: {
+      bg: "#f7f6f2",
+      panel: "#fcfbf8",
+      ink: "#09090b",
+      pass: "#158f5a",
+      fail: "#d63638",
+      failSoft: "#df7e80",
+      never: "rgba(9,9,11,0.42)",
+      nocheck: "rgba(9,9,11,0.76)",
+      retired: "rgba(9,9,11,0.30)",
+      serviceStroke: "rgba(9,9,11,0.56)",
+      repoStroke: "rgba(9,9,11,0.42)",
+      haloRgb: "9,9,11",
+      edgeRgb: "9,9,11",
+      labelInk: "9,9,11",
+      shadowBg: "rgba(247,246,242,0.92)",
+    },
+  };
+
+  function pal() {
+    return THEME_PALETTE[STATE.theme] || THEME_PALETTE.obsidian;
   }
 
   /* ---------- Status Overlay & Toast ---------- */
@@ -106,25 +161,30 @@
     }
   }
 
-  /* ---------- 1. Load Graph Data (/api/graph -> ./graph.json fallback) ---------- */
-  showOverlay("Loading constellation…");
+  /* ---------- 1. Load Graph Data (./api/graph -> ./graph.json fallback) ---------- */
+  showOverlay("Loading star chart…");
 
+  let loadedFromApi = false;
   async function loadRawPayload() {
     const params = new URLSearchParams(location.search);
     const customUrl = params.get("data");
-    const candidates = customUrl ? [customUrl] : ["./graph.json"];
+    const isStaticPages = location.hostname.endsWith(".github.io");
+    const candidates = customUrl ? [customUrl] : (isStaticPages ? ["./graph.json"] : ["./api/graph", "./graph.json"]);
     let lastErr = null;
     for (const url of candidates) {
       try {
         const res = await fetch(url, { cache: "no-store" });
         if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
         const json = await res.json();
-        if (json && Array.isArray(json.nodes)) return json;
+        if (json && Array.isArray(json.nodes)) {
+          loadedFromApi = url === "./api/graph";
+          return json;
+        }
       } catch (err) {
         lastErr = err;
       }
     }
-    throw lastErr || new Error("No graph payload available at /api/graph or ./graph.json");
+    throw lastErr || new Error("No graph payload available at ./api/graph or ./graph.json");
   }
 
   let raw;
@@ -136,6 +196,8 @@
   }
   showOverlay("");
 
+  const isLiveServer = loadedFromApi && Boolean(raw.meta && raw.meta.version);
+
   /* ---------- 2. Normalize Legacy & Clean Nodes/Edges Schemas ---------- */
   const AREA_META = new Map();
   for (const a of raw.areas || raw.area_summary || []) {
@@ -144,7 +206,7 @@
 
   const NODES = [];
   const NODE_BY_ID = new Map();
-  const OWNER_SET = new Map(); // owner -> count
+  const OWNER_SET = new Map();
 
   for (const r of raw.nodes || []) {
     const rawK = (r.k || r.kind || "").toLowerCase();
@@ -159,7 +221,6 @@
     }
     const t = rawT || (k === "feature" ? "feature" : k === "repo" ? "repo" : "service");
 
-    // Surfaces normalization: handle mixed strings + {kind, name} objects
     const surfWords = [];
     const surfNamed = [];
     for (const s of r.surfaces || []) {
@@ -172,7 +233,6 @@
       }
     }
 
-    // Checks normalization
     let checkRuns = [];
     if (Array.isArray(r.check_runs)) checkRuns = r.check_runs;
     else if (Array.isArray(r.checks)) checkRuns = r.checks;
@@ -185,18 +245,21 @@
     for (const rp of r.repos || []) if (rp) reposSet.add(rp);
     for (const p of r.paths || []) if (p && p.repo) reposSet.add(p.repo);
 
+    const id = String(r.id);
+    const seed = hashStr(id);
+
     const node = {
-      id: String(r.id),
+      id,
       k,
       t,
-      name: String(r.name || r.title || r.id),
+      name: String(r.name || r.title || id),
       desc: String(r.desc || r.description || r.purpose || ""),
       area: r.area ? String(r.area) : "",
       status: String(r.status || "unverified"),
       owner: r.owner ? String(r.owner) : "unknown",
       primary_repo: primaryRepo,
       repos: [...reposSet],
-      repo_name: r.repo_name || (k === "repo" ? String(r.name || r.id).replace(/^repo[-:]/, "") : ""),
+      repo_name: r.repo_name || (k === "repo" ? String(r.name || id).replace(/^repo[-:]/, "") : ""),
       paths: Array.isArray(r.paths) ? r.paths : [],
       shared_paths: Array.isArray(r.shared_paths) ? r.shared_paths : [],
       surfaces: surfWords,
@@ -219,7 +282,10 @@
       deg: 0,
       degNorm: 0,
       clusterId: "",
-      clusterColor: "#5b9dff",
+      seed,
+      twinkle: seed < 0.30,
+      twinklePhase: hashStr(`${id}:tw`) * Math.PI * 2,
+      baseAlpha: 0.56 + hashStr(`${id}:op`) * 0.40,
       haystack: "",
     };
 
@@ -235,12 +301,11 @@
   const REPOS = NODES.filter((n) => n.k === "repo");
   const REPO_BY_NAME = new Map(REPOS.map((r) => [r.repo_name || r.name, r.id]));
 
-  // Normalize edges: supports ["type", from, to] AND {type|kind|rel, source|from, target|to}
   const EDGES = [];
   const EDGE_KEYS = new Set();
-  const OUT = new Map(); // id -> [{t, other, edge}]
-  const INN = new Map(); // id -> [{t, other, edge}]
-  const ADJ = new Map(); // id -> [{t, other, dir, edge}]
+  const OUT = new Map();
+  const INN = new Map();
+  const ADJ = new Map();
 
   function addEdge(rawType, a, b) {
     if (!a || !b || a === b) return;
@@ -280,7 +345,7 @@
     }
   }
 
-  // Derive shared_path edges automatically if records declare shared_paths
+  // Derive shared_path edges if records declare shared_paths
   const pathOwner = new Map();
   for (const f of FEATURES) {
     for (const p of f.paths) {
@@ -298,7 +363,6 @@
   const inns = (id, t) => (INN.get(id) || []).filter((x) => !t || x.t === t).map((x) => x.other);
   const adj = (id) => ADJ.get(id) || [];
 
-  // Repo -> features map
   const REPO_FEATURES = new Map();
   for (const f of FEATURES) {
     for (const r of f.repos) {
@@ -307,23 +371,13 @@
     }
   }
 
-  // Compute node degrees & search haystacks
   let maxDeg = 1;
   for (const n of NODES) {
     n.deg = adj(n.id).length;
     if (n.deg > maxDeg) maxDeg = n.deg;
     const parts = [
-      n.id,
-      n.name,
-      n.desc,
-      n.area,
-      n.owner,
-      n.status,
-      n.t,
-      n.primary_repo,
-      ...n.repos,
-      ...n.aliases,
-      ...n.surfaces,
+      n.id, n.name, n.desc, n.area, n.owner, n.status, n.t, n.primary_repo,
+      ...n.repos, ...n.aliases, ...n.surfaces,
       ...n.surface_names.flatMap((s) => [s.kind, s.name]),
       ...n.paths.flatMap((p) => [p.repo, p.prefix]),
       ...n.check_runs.flatMap((c) => [c.name, c.run]),
@@ -346,28 +400,25 @@
   }
 
   function statusInfo(n) {
+    const p = pal();
     const hb = healthBucket(n);
-    if (hb === "fail") return { bucket: "fail", cls: "is-fail", color: "#ff5c66", paper: "#dc2638", label: "Failing" };
-    if (hb === "live") return { bucket: "live", cls: "is-live", color: "#3dd68c", paper: "#158f5a", label: "Live ✓" };
-    if (hb === "never") return { bucket: "never", cls: "is-never", color: "#f5a623", paper: "#c67608", label: "Never run" };
-    if (n.status === "in-build") return { bucket: "planned", cls: "is-build", color: "#f2cf5b", paper: "#a17606", label: "In build" };
-    if (n.status === "idea") return { bucket: "planned", cls: "is-idea", color: "#84a7ff", paper: "#3b63d6", label: "Idea" };
-    if (hb === "retired") return { bucket: "retired", cls: "is-retired", color: "#9b7388", paper: "#83566e", label: "Retired" };
-    return { bucket: "none", cls: "", color: "#6c7689", paper: "#647084", label: "No check" };
+    if (hb === "fail") return { bucket: "fail", cls: "is-fail", color: p.fail, dotKind: "solid", label: "failing" };
+    if (hb === "live") return { bucket: "live", cls: "is-live", color: p.pass, dotKind: "solid", label: "live" };
+    if (hb === "never") return { bucket: "never", cls: "is-never", color: p.never, dotKind: "solid", label: "never run" };
+    if (n.status === "in-build") return { bucket: "planned", cls: "is-planned", color: p.nocheck, dotKind: "dashed", label: "in build" };
+    if (n.status === "idea") return { bucket: "planned", cls: "is-planned", color: p.nocheck, dotKind: "dashed", label: "idea" };
+    if (hb === "planned") return { bucket: "planned", cls: "is-planned", color: p.nocheck, dotKind: "dashed", label: "planned" };
+    if (hb === "retired") return { bucket: "retired", cls: "is-retired", color: p.retired, dotKind: "cross", label: "retired" };
+    return { bucket: "none", cls: "is-none", color: p.nocheck, dotKind: "hollow", label: "unverified" };
   }
 
   function gapSeverity(n) {
     if (!n || n.k !== "feature") return 0;
     const hb = healthBucket(n);
     if (hb === "retired" || hb === "planned") return 0;
-    const noCheck = hb === "none";
-    const noOwner = !n.owner || n.owner === "unknown";
-    const noInfra = outs(n.id, "runs_on").length === 0;
-    const isFail = hb === "fail";
-    if (isFail) return 3;
-    if (noCheck && noOwner) return 3;
-    if (noCheck || noOwner) return 2;
-    if (noInfra || hb === "never") return 1;
+    if (hb === "fail") return 3;
+    if (hb === "none") return 2;
+    if (hb === "never") return 1;
     return 0;
   }
 
@@ -386,11 +437,10 @@
     const n = NODE_BY_ID.get(id);
     if (!n) return null;
 
-    const hopMap = new Map(); // nodeId -> { hop, role }
+    const hopMap = new Map();
     hopMap.set(id, { hop: 0, role: "epicenter" });
 
     if (n.k === "resource") {
-      // Upstream resources that depend on this resource (BFS)
       const resVisited = new Map([[id, 0]]);
       const rq = [id];
       while (rq.length) {
@@ -410,13 +460,11 @@
       const transitiveFeatures = new Set();
       const allFeatures = new Set();
 
-      // Hop 1: direct runs_on this resource
       for (const f of inns(id, "runs_on")) {
         directFeatures.add(f);
         allFeatures.add(f);
         hopMap.set(f, { hop: 1, role: "direct" });
       }
-      // Hop 2: runs_on upstream impacted services
       for (const [rid, rHop] of resVisited.entries()) {
         if (rid === id) continue;
         for (const f of inns(rid, "runs_on")) {
@@ -427,7 +475,6 @@
           }
         }
       }
-      // Hop 3+: transitive feature depends_on BFS
       const fq = [...allFeatures];
       while (fq.length) {
         const cur = fq.shift();
@@ -501,7 +548,6 @@
       return res;
     }
 
-    // Feature blast radius: upstream deps/infra (hop 1) + transitive downstream dependents
     const directDown = new Set();
     const transitiveDown = new Set();
     for (const e of adj(id)) {
@@ -539,13 +585,12 @@
       headline: visitedDown.size > 0
         ? `${plural(visitedDown.size, "downstream feature", "downstream features")} depend on ${n.name}`
         : `${n.name} · ${plural(hopMap.size - 1, "direct connection", "direct connections")}`,
-      subline: `${outs(id, "depends_on").length} depends on · ${outs(id, "runs_on").length} infra · ${visitedDown.size} downstream`,
+      subline: `${outs(id, "depends_on").length} depends on · ${outs(id, "runs_on").length} services · ${visitedDown.size} downstream`,
     };
     BLAST_CACHE.set(id, res);
     return res;
   }
 
-  // Precompute blast counts for all resources so Blast Radius lens sizes them immediately
   let maxResBlast = 1;
   for (const r of RESOURCES) {
     const b = computeBlast(r.id);
@@ -553,60 +598,7 @@
     if (r.blastCount > maxResBlast) maxResBlast = r.blastCount;
   }
 
-  /* ---------- 5. Palette & Color Systems ---------- */
-  const AREA_PALETTE = {
-    auth: { dark: "#5b9dff", paper: "#2563eb" },
-    billing: { dark: "#3dd68c", paper: "#0d9468" },
-    sync: { dark: "#35d0f2", paper: "#0284c7" },
-    agents: { dark: "#b08cff", paper: "#7c3aed" },
-    webhooks: { dark: "#ff7eb6", paper: "#db2777" },
-    deploy: { dark: "#f5a623", paper: "#d97706" },
-    cli: { dark: "#58d5b3", paper: "#0f766e" },
-    observability: { dark: "#f2cf5b", paper: "#b45309" },
-  };
-  const FALLBACK_PALETTE = [
-    { dark: "#5b9dff", paper: "#2563eb" },
-    { dark: "#3dd68c", paper: "#0d9468" },
-    { dark: "#35d0f2", paper: "#0284c7" },
-    { dark: "#b08cff", paper: "#7c3aed" },
-    { dark: "#ff7eb6", paper: "#db2777" },
-    { dark: "#f5a623", paper: "#d97706" },
-    { dark: "#58d5b3", paper: "#0f766e" },
-    { dark: "#f2cf5b", paper: "#b45309" },
-    { dark: "#ff8e72", paper: "#ea580c" },
-    { dark: "#84a7ff", paper: "#4338ca" },
-  ];
-
-  const KIND_COLORS = {
-    database: { dark: "#35d0f2", paper: "#0284c7" },
-    service: { dark: "#5b9dff", paper: "#2563eb" },
-    infra: { dark: "#b08cff", paper: "#7c3aed" },
-    app: { dark: "#ff7eb6", paper: "#db2777" },
-    package: { dark: "#e0c389", paper: "#a16207" },
-    "scheduled-job": { dark: "#58d5b3", paper: "#0f766e" },
-    repo: { dark: "#b08cff", paper: "#6d28d9" },
-  };
-
-  const EDGE_COLORS = {
-    obsidian: {
-      runs_on: "#5b9dff",
-      depends_on: "#e8eef5",
-      shared_path: "#35d0f2",
-      in_repo: "#b08cff",
-      deploys_from: "#b08cff",
-      dependencies: "#35d0f2",
-    },
-    paper: {
-      runs_on: "#2563eb",
-      depends_on: "#334155",
-      shared_path: "#0891b2",
-      in_repo: "#7c3aed",
-      deploys_from: "#7c3aed",
-      dependencies: "#0891b2",
-    },
-  };
-
-  /* ---------- 6. Graphology Clustering + Deterministic Constellation Layout ---------- */
+  /* ---------- 5. Graphology Clustering + Deterministic Star-Chart Layout ---------- */
   const GraphCtor = window.graphology && (window.graphology.Graph || window.graphology);
   const GLIB = window.graphologyLibrary || null;
   const SEED = 20261211;
@@ -614,7 +606,6 @@
   function buildConstellationLayout() {
     const rng = mulberry32(SEED);
 
-    // Build undirected weighted feature graph with Graphology (if available)
     const pairWeights = new Map();
     const addW = (a, b, w) => {
       if (a === b) return;
@@ -647,7 +638,6 @@
       }
     }
 
-    // Decide neighborhood grouping: prefer explicit crisp areas (2..18 areas), else Louvain
     const byArea = new Map();
     for (const f of FEATURES) {
       const a = f.area || "";
@@ -673,7 +663,6 @@
       }
       let idx = 1;
       for (const ids of [...map.values()].sort((a, b) => b.length - a.length)) {
-        // Pick majority area name if present
         const areaVotes = new Map();
         for (const id of ids) {
           const a = NODE_BY_ID.get(id)?.area;
@@ -688,7 +677,6 @@
       rawGroups.push({ id: "all", label: "Features", ids: FEATURES.map((f) => f.id).sort() });
     }
 
-    // Stable deterministic order (preferred semantic ring order for 8 areas, else largest first)
     const RING_HINT = ["auth", "billing", "webhooks", "deploy", "observability", "cli", "agents", "sync"];
     rawGroups.sort((a, b) => {
       const ia = RING_HINT.indexOf(a.id);
@@ -700,23 +688,20 @@
     });
 
     const clusters = rawGroups.map((g, i) => {
-      const pal = AREA_PALETTE[g.id] || FALLBACK_PALETTE[i % FALLBACK_PALETTE.length];
       const radius = 29 * Math.sqrt(g.ids.length) + 46;
       return {
         i,
         id: g.id,
         label: g.label,
         ids: g.ids,
-        darkColor: pal.dark,
-        paperColor: pal.paper,
         cx: 0,
         cy: 0,
         radius,
-        nebulaR: radius + 42,
+        haloR: radius + 54,
       };
     });
 
-    // Step 1: Intra-neighborhood layout using Graphology ForceAtlas2 -> smooth disc projection
+    // Step 1: Intra-cluster ForceAtlas2 -> smooth breathing disc
     const localPos = new Map();
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
     for (const c of clusters) {
@@ -751,19 +736,17 @@
         for (const id of c.ids) { mx += pos[id].x; my += pos[id].y; }
         mx /= n; my /= n;
 
-        // Sort by ForceAtlas2 radial distance so high-connected hubs stay inward, preserve angle!
         const ordered = c.ids.map((id) => {
           const dx = pos[id].x - mx;
           const dy = pos[id].y - my;
           return { id, ang: Math.atan2(dy, dx), dist: Math.hypot(dx, dy) };
         }).sort((a, b) => a.dist - b.dist || a.id.localeCompare(b.id));
 
-        // Project smoothly onto a clean breathing disc + subtle angular spacing relaxation
         const pts = ordered.map((o, idx) => {
           const rr = n === 1 ? 0 : R * 0.88 * Math.sqrt((idx + 0.65) / (n + 0.35));
           return { id: o.id, x: Math.cos(o.ang) * rr, y: Math.sin(o.ang) * rr };
         });
-        // Local collision relaxation inside disc
+
         for (let iter = 0; iter < 70; iter++) {
           for (let i = 0; i < pts.length; i++) {
             for (let j = i + 1; j < pts.length; j++) {
@@ -772,7 +755,7 @@
               let d = Math.hypot(dx, dy);
               const need = 42;
               if (d < need) {
-                if (d < 0.01) { dx = Math.cos(i + j); dy = Math.sin(i + j); d = 1; }
+                if (d < 0.01) { dx = Math.cos(i + j); dy = Math.sin(j + 1); d = 1; }
                 const push = (need - d) * 0.38 / d;
                 pts[i].x -= dx * push; pts[i].y -= dy * push;
                 pts[j].x += dx * push; pts[j].y += dy * push;
@@ -795,20 +778,17 @@
       }
     }
 
-    // Step 2: Arrange neighborhood discs in an open 16:9 orbital ring around a clean central infra sanctuary
+    // Step 2: Open 16:9 orbital ring around a clean central service sanctuary
     const K = clusters.length;
-    const rx = K <= 4 ? 360 : 620;
-    const ry = K <= 4 ? 240 : 360;
+    const rx = K <= 4 ? 360 : 630;
+    const ry = K <= 4 ? 240 : 365;
     clusters.forEach((c, i) => {
-      // Semantic ring: auth (top-left), billing (top), webhooks (top-right), deploy (right),
-      // observability (bottom-right), cli (bottom), agents (bottom-left), sync (left)
       const ang = -Math.PI * 0.75 + (2 * Math.PI * i) / Math.max(1, K);
       c.cx = Math.cos(ang) * rx;
       c.cy = Math.sin(ang) * ry;
     });
 
-    // Repel overlapping neighborhood discs while preserving an open central sanctuary for core infrastructure
-    const GAP = 78;
+    const GAP = 82;
     const sanctuaryRx = K >= 5 ? 365 : 220;
     const sanctuaryRy = K >= 5 ? 215 : 150;
     for (let iter = 0; iter < 180; iter++) {
@@ -827,7 +807,6 @@
           }
         }
       }
-      // Keep every neighborhood outside the central infra sanctuary ellipse
       for (const c of clusters) {
         const minRx = sanctuaryRx + c.radius * 0.58;
         const minRy = sanctuaryRy + c.radius * 0.58;
@@ -839,14 +818,12 @@
       }
     }
 
-    // Recenter cluster ring around (0,0)
     if (K > 0) {
       const mx = clusters.reduce((s, c) => s + c.cx, 0) / K;
       const my = clusters.reduce((s, c) => s + c.cy, 0) / K;
       for (const c of clusters) { c.cx -= mx; c.cy -= my; }
     }
 
-    // Assign world coordinates to features
     for (const c of clusters) {
       for (const id of c.ids) {
         const fn = NODE_BY_ID.get(id);
@@ -854,19 +831,17 @@
         fn.x = c.cx + lx;
         fn.y = c.cy + ly;
         fn.clusterId = c.id;
-        fn.clusterColor = c.darkColor;
       }
     }
 
-    // Step 3: Place Resource nodes (■) inside the open central orbital sanctuary, oriented toward their dependent features!
+    // Step 3: Services / DBs / Infra (□) inside the central orbital sanctuary
     for (const r of RESOURCES) {
       const direct = inns(r.id, "runs_on").map((id) => NODE_BY_ID.get(id)).filter(Boolean);
       const blast = computeBlast(r.id);
       const refNodes = direct.length ? direct : (blast ? blast.featureIds.map((id) => NODE_BY_ID.get(id)).filter(Boolean) : []);
       if (r.id === "db-postgres-primary") {
-        // Anchor the primary database cleanly near the luminous galactic heart
         r.x = 0;
-        r.y = -6;
+        r.y = -4;
       } else if (refNodes.length) {
         let sx = 0, sy = 0;
         for (const fn of refNodes) { sx += fn.x; sy += fn.y; }
@@ -874,10 +849,8 @@
         sy /= refNodes.length;
         const ang = Math.atan2(sy, sx);
         const radialScale = r.blastCount >= 30 ? 0.36 : 0.62;
-        const targetRx = sanctuaryRx * radialScale;
-        const targetRy = sanctuaryRy * radialScale;
-        r.x = Math.cos(ang) * targetRx + (rng() - 0.5) * 24;
-        r.y = Math.sin(ang) * targetRy + (rng() - 0.5) * 18;
+        r.x = Math.cos(ang) * sanctuaryRx * radialScale + (rng() - 0.5) * 24;
+        r.y = Math.sin(ang) * sanctuaryRy * radialScale + (rng() - 0.5) * 18;
       } else {
         const ang = hashStr(r.id) * Math.PI * 2;
         r.x = Math.cos(ang) * 180;
@@ -885,7 +858,6 @@
       }
     }
 
-    // Separate resources crisply inside the central sanctuary with zero feature overlap
     for (let iter = 0; iter < 160; iter++) {
       for (let i = 0; i < RESOURCES.length; i++) {
         const a = RESOURCES[i];
@@ -902,11 +874,10 @@
             if (!bPinned) { b.x += dx * p; b.y += dy * p; }
           }
         }
-        // Keep away from feature discs
         if (!aPinned) {
           for (const f of FEATURES) {
             let dx = a.x - f.x, dy = a.y - f.y, d = Math.hypot(dx, dy);
-            const need = 46;
+            const need = 48;
             if (d < need) {
               if (d < 0.01) { dx = 1; dy = 0; d = 1; }
               const p = (need - d) * 0.55 / d;
@@ -917,14 +888,14 @@
       }
     }
 
-    // Step 4: Place Repo nodes (◆) gracefully along an outer orbital halo aligned with their features
+    // Step 4: Repos (◇) along a quiet outer orbital rim aligned with their features
     let maxFeatureR = 320;
     for (const f of FEATURES) {
       const rr = Math.hypot(f.x / 1.45, f.y);
       if (rr > maxFeatureR) maxFeatureR = rr;
     }
-    const repoRx = maxFeatureR * 1.45 + 115;
-    const repoRy = maxFeatureR + 92;
+    const repoRx = maxFeatureR * 1.45 + 110;
+    const repoRy = maxFeatureR + 88;
 
     const repoAngles = REPOS.map((rp, idx) => {
       const fids = REPO_FEATURES.get(rp.repo_name || rp.name) || [];
@@ -940,7 +911,6 @@
       return { rp, ang };
     }).sort((a, b) => a.ang - b.ang);
 
-    // Ensure minimum angular separation between repos on outer rim
     const minAngGap = (Math.PI * 2) / Math.max(6, REPOS.length * 1.35);
     for (let pass = 0; pass < 16; pass++) {
       for (let i = 0; i < repoAngles.length; i++) {
@@ -960,7 +930,26 @@
       item.rp.y = Math.sin(item.ang) * repoRy;
     }
 
-    // Finalize exact cluster centroids & nebula radii from placed features
+    // Hydrate persisted positions from /api/graph only if complete and spanning canvas space
+    const savedPos = raw.positions && typeof raw.positions === "object" ? raw.positions : null;
+    if (savedPos && NODES.length > 0 && NODES.every((n) => Array.isArray(savedPos[n.id]) && savedPos[n.id].length === 2 && Number.isFinite(savedPos[n.id][0]) && Number.isFinite(savedPos[n.id][1]))) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const n of NODES) {
+        const [px, py] = savedPos[n.id];
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
+      if (maxX - minX >= 240 && maxY - minY >= 160) {
+        for (const n of NODES) {
+          n.x = savedPos[n.id][0];
+          n.y = savedPos[n.id][1];
+        }
+      }
+    }
+
+    // Finalize exact cluster centroids & radial mist halo radii from placed features
     for (const c of clusters) {
       let sx = 0, sy = 0;
       for (const id of c.ids) {
@@ -974,8 +963,8 @@
         const fn = NODE_BY_ID.get(id);
         maxD = Math.max(maxD, Math.hypot(fn.x - c.cx, fn.y - c.cy));
       }
-      c.radius = maxD + 26;
-      c.nebulaR = maxD + 72;
+      c.radius = maxD + 24;
+      c.haloR = maxD + 84;
     }
 
     return clusters;
@@ -984,19 +973,43 @@
   const CLUSTERS = buildConstellationLayout();
   const CLUSTER_BY_ID = new Map(CLUSTERS.map((c) => [c.id, c]));
 
-  // Set workspace title from payload or document.title
+  async function savePositions() {
+    if (!loadedFromApi || !NODES.length) return false;
+    const positions = {};
+    const neighborhoods = {};
+    for (const n of NODES) {
+      positions[n.id] = [Math.round(n.x * 1000) / 1000, Math.round(n.y * 1000) / 1000];
+      if (n.clusterId) neighborhoods[n.id] = n.clusterId;
+    }
+    try {
+      const res = await fetch("./api/positions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ positions, neighborhoods }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // Persist initial layout cache to live feature-map view server when none cached yet
+  if (isLiveServer && Object.keys(raw.positions || {}).length === 0) {
+    savePositions();
+  }
+
   const payloadTitle = raw.meta?.title || raw.workspace?.name || "";
   const wsName = payloadTitle || (document.title && document.title !== "Feature Map" ? document.title : "Feature Map");
   $("workspace-title").textContent = wsName;
   if (payloadTitle) document.title = `${payloadTitle} · Feature Map`;
 
-  /* ---------- 7. Interactive Application State & Camera Physics ---------- */
+  /* ---------- 6. Interactive Application State & Camera Physics ---------- */
   const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const STATE = {
-    theme: "obsidian", // "obsidian" | "paper"
-    lens: "areas",     // "areas" | "health" | "blast" | "gaps"
-    healthFilter: "",  // "" | "live" | "fail" | "never" | "none"
+    theme: "obsidian",    // "obsidian" (Swiss Black) | "paper"
+    lens: "starchart",    // "starchart" | "health" | "blast" | "gaps"
+    healthFilter: "",     // "" | "live" | "fail" | "never" | "none"
     ownerFilter: "",
     layers: { features: true, resources: true, repos: true, edges: true },
     selectedId: "",
@@ -1006,24 +1019,21 @@
     paletteOpen: false,
     paletteQuery: "",
     paletteIdx: 0,
-    // FX timing
     fxTime: 0,
     shockStartTime: -999,
-    shockProgress: 1, // 0..1 during expanding blast shockwave
-    // Tour
+    shockProgress: 1,
     tourActive: false,
     tourPlaying: false,
     tourTime: 0,
     tourSeeking: false,
   };
 
-  // Camera state with analytical easeOutExpo transitions
   const CAM = {
     x: 0,
     y: 0,
     scale: 1,
-    offsetX: 0, // smoothly shifts constellation into left ~62-74% when 460px drawer opens
-    anim: null, // { fromX, fromY, fromScale, fromOffX, toX, toY, toScale, toOffX, start, dur }
+    offsetX: 0,
+    anim: null,
   };
 
   const canvas = $("constellation");
@@ -1033,19 +1043,19 @@
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   function drawerOffsetFor(open) {
-    if (!open || viewW <= 720) return 0;
+    if (!open || viewW <= 760) return 0;
     return -Math.min(474, viewW * 0.42) / 2;
   }
 
   function worldToScreen(wx, wy) {
     const cx = viewW / 2 + CAM.offsetX;
-    const cy = viewH / 2 + 12;
+    const cy = viewH / 2 + 16;
     return [cx + (wx - CAM.x) * CAM.scale, cy + (wy - CAM.y) * CAM.scale];
   }
 
   function screenToWorld(sx, sy) {
     const cx = viewW / 2 + CAM.offsetX;
-    const cy = viewH / 2 + 12;
+    const cy = viewH / 2 + 16;
     return [CAM.x + (sx - cx) / CAM.scale, CAM.y + (sy - cy) / CAM.scale];
   }
 
@@ -1060,10 +1070,10 @@
     }
     if (!Number.isFinite(minX)) return { x: 0, y: 0, scale: 1 };
     const drawerOpen = assumeDrawerOpen != null ? assumeDrawerOpen : Boolean(STATE.selectedId);
-    const availW = Math.max(320, viewW - (drawerOpen && viewW > 720 ? 488 : 0) - 110);
-    const availH = Math.max(260, viewH - 170);
-    const spanX = Math.max(120, maxX - minX + 110);
-    const spanY = Math.max(120, maxY - minY + 110);
+    const availW = Math.max(320, viewW - (drawerOpen && viewW > 760 ? 488 : 0) - 120);
+    const availH = Math.max(260, viewH - 168);
+    const spanX = Math.max(120, maxX - minX + 120);
+    const spanY = Math.max(120, maxY - minY + 130);
     const scale = clamp(Math.min(availW / spanX, availH / spanY) * padFactor, 0.25, 3.2);
     return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, scale };
   }
@@ -1076,20 +1086,13 @@
       return;
     }
     CAM.anim = {
-      fromX: CAM.x,
-      fromY: CAM.y,
-      fromScale: CAM.scale,
-      fromOffX: CAM.offsetX,
-      toX,
-      toY,
-      toScale,
-      toOffX: targetOff,
-      start: performance.now(),
-      dur,
+      fromX: CAM.x, fromY: CAM.y, fromScale: CAM.scale, fromOffX: CAM.offsetX,
+      toX, toY, toScale, toOffX: targetOff,
+      start: performance.now(), dur,
     };
   }
 
-  function fitConstellation(animate = true, padFactor = 0.96) {
+  function fitConstellation(animate = true, padFactor = 0.95) {
     const fit = computeFitCamera(visibleNodes(), padFactor);
     if (animate) animateCameraTo(fit.x, fit.y, fit.scale, 650);
     else {
@@ -1109,9 +1112,7 @@
   }
 
   function matchesHealthOrOwnerFilter(n) {
-    if (STATE.ownerFilter) {
-      return n.owner === STATE.ownerFilter;
-    }
+    if (STATE.ownerFilter) return n.owner === STATE.ownerFilter;
     if (!STATE.healthFilter) return true;
     if (n.k !== "feature") {
       return adj(n.id).some((e) => {
@@ -1122,56 +1123,45 @@
     return healthBucket(n) === STATE.healthFilter;
   }
 
-  /* ---------- 8. Node Colors, Sizing & Active Focus Computation ---------- */
-  function nodeColor(n) {
-    const isPaper = STATE.theme === "paper";
-    if (STATE.lens === "health") {
-      if (n.k === "feature") {
-        const st = statusInfo(n);
-        return isPaper ? st.paper : st.color;
-      }
-      const kc = KIND_COLORS[n.t] || { dark: "#7c8ca3", paper: "#475569" };
-      return isPaper ? kc.paper : kc.dark;
-    }
-    if (STATE.lens === "blast") {
-      if (n.k === "resource") {
-        if (n.blastCount >= 25) return isPaper ? "#dc2638" : "#ff5c66";
-        if (n.blastCount >= 10) return isPaper ? "#d97706" : "#f5a623";
-        return isPaper ? "#0284c7" : "#35d0f2";
-      }
-      if (n.k === "repo") return isPaper ? "#7c3aed" : "#b08cff";
-      const c = CLUSTER_BY_ID.get(n.clusterId);
-      return c ? (isPaper ? c.paperColor : c.darkColor) : (isPaper ? "#475569" : "#94a3b8");
-    }
-    if (STATE.lens === "gaps") {
-      if (n.k !== "feature") return isPaper ? "#94a3b8" : "#4b5568";
-      const sev = gapSeverity(n);
-      if (sev === 3) return isPaper ? "#dc2638" : "#ff5c66";
-      if (sev === 2) return isPaper ? "#d97706" : "#f5a623";
-      if (sev === 1) return isPaper ? "#ca8a04" : "#f2cf5b";
-      return isPaper ? "#158f5a" : "#2f8f66";
-    }
-    // Default: "areas" lens
+  /* ---------- 7. Monochrome Node Geometry, Sizing & Focus ---------- */
+  function nodeSignalAccent(n) {
+    const p = pal();
     if (n.k === "feature") {
-      const c = CLUSTER_BY_ID.get(n.clusterId);
-      return c ? (isPaper ? c.paperColor : c.darkColor) : (isPaper ? "#2563eb" : "#5b9dff");
+      const hb = healthBucket(n);
+      if (hb === "fail") return p.fail;
+      if (hb === "live") return p.pass;
+      return p.ink;
     }
-    const kc = KIND_COLORS[n.t] || { dark: "#8fa0b5", paper: "#475569" };
-    return isPaper ? kc.paper : kc.dark;
+    if (n.k === "resource" && (STATE.isolated || (STATE.lens === "blast" && n.blastCount >= 25))) {
+      return p.fail;
+    }
+    return p.ink;
   }
 
   function nodeRadius(n) {
     if (n.k === "resource") {
-      const bBoost = STATE.lens === "blast" ? Math.sqrt(n.blastCount || 0) * 1.45 : Math.sqrt(n.blastCount || 0) * 0.85;
-      return clamp(7.2 + bBoost, 7.2, 19);
+      const bBoost = STATE.lens === "blast"
+        ? Math.sqrt(n.blastCount || 0) * 1.15
+        : Math.sqrt(n.blastCount || 0) * 0.42;
+      return clamp(4.8 + bBoost, 4.8, 13.5);
     }
     if (n.k === "repo") {
       const fCount = (REPO_FEATURES.get(n.repo_name || n.name) || []).length;
-      return clamp(6.5 + Math.sqrt(fCount) * 0.6, 6.5, 12.5);
+      return clamp(5.0 + Math.sqrt(fCount) * 0.36, 5.0, 8.6);
     }
-    const hb = healthBucket(n);
-    if (hb === "fail") return 6.8;
-    return 4.4 + n.degNorm * 2.6;
+    if (STATE.lens === "health") {
+      const hb = healthBucket(n);
+      if (hb === "fail") return 6.2;
+      return 4.8 + n.degNorm * 1.2;
+    }
+    if (STATE.lens === "gaps") {
+      const sev = gapSeverity(n);
+      if (sev >= 3) return 6.0;
+      if (sev === 2) return 5.2;
+      return 3.4 + n.degNorm * 1.2;
+    }
+    // Star Chart default: pinpoint astronomical stars varying subtly by degree
+    return 2.3 + n.degNorm * 2.5;
   }
 
   function computeActiveFocus() {
@@ -1196,31 +1186,83 @@
     return { activeId, mode: "hover-select", blast, set };
   }
 
-  /* ---------- 9. 60fps Canvas 2D Constellation Renderer ---------- */
-  function drawRoundedSquare(c, x, y, r) {
-    const cr = r * 0.36;
-    const x0 = x - r, y0 = y - r, w = r * 2;
+  /* ---------- 8. 60fps Monochrome Swiss Star-Chart Renderer ---------- */
+  function drawSharpSquare(c, x, y, r) {
     c.beginPath();
-    c.moveTo(x0 + cr, y0);
-    c.lineTo(x0 + w - cr, y0);
-    c.quadraticCurveTo(x0 + w, y0, x0 + w, y0 + cr);
-    c.lineTo(x0 + w, y0 + w - cr);
-    c.quadraticCurveTo(x0 + w, y0 + w, x0 + w - cr, y0 + w);
-    c.lineTo(x0 + cr, y0 + w);
-    c.quadraticCurveTo(x0, y0 + w, x0, y0 + w - cr);
-    c.lineTo(x0, y0 + cr);
-    c.quadraticCurveTo(x0, y0, x0 + cr, y0);
-    c.closePath();
+    c.rect(x - r, y - r, r * 2, r * 2);
   }
 
   function drawDiamond(c, x, y, r) {
-    const rr = r * 1.18;
+    const rr = r * 1.22;
     c.beginPath();
     c.moveTo(x, y - rr);
     c.lineTo(x + rr, y);
     c.lineTo(x, y + rr);
     c.lineTo(x - rr, y);
     c.closePath();
+  }
+
+  function drawCross(c, x, y, r) {
+    const s = r * 0.78;
+    c.beginPath();
+    c.moveTo(x - s, y - s);
+    c.lineTo(x + s, y + s);
+    c.moveTo(x + s, y - s);
+    c.lineTo(x - s, y + s);
+  }
+
+  function drawSonarRings(c, x, y, baseR, colorHex, fxTime, fxEnabled, maxScale = 2.8, seedOffset = 0) {
+    // Expanding sonar rings (.lit-ring + .lit-ring2, 3.6s cubic-bezier(.16,1,.3,1) cycle, 1.8s stagger)
+    const ringBase = Math.max(baseR * 1.9, 13.5);
+    if (!fxEnabled) {
+      c.save();
+      c.strokeStyle = rgba(colorHex, 0.56);
+      c.lineWidth = 1.15;
+      c.beginPath();
+      c.arc(x, y, ringBase * 1.35, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+      return;
+    }
+    c.save();
+    c.lineWidth = 1.2;
+    for (let k = 0; k < 2; k++) {
+      const phase = (fxTime / 3.6 + k * 0.5 + seedOffset + 0.18) % 1;
+      const radEase = 1 - Math.pow(1 - phase, 2.35);
+      const rr = ringBase * lerp(0.55, maxScale, radEase);
+      const op = Math.pow(1 - phase, 1.25) * 0.90;
+      if (op > 0.02) {
+        c.strokeStyle = rgba(colorHex, op);
+        c.beginPath();
+        c.arc(x, y, rr, 0, Math.PI * 2);
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  function measureTrackedText(c, text, tracking) {
+    if (!text.length) return 0;
+    let w = 0;
+    for (let i = 0; i < text.length; i++) {
+      w += c.measureText(text[i]).width;
+      if (i < text.length - 1) w += tracking;
+    }
+    return w;
+  }
+
+  function drawTrackedTextCentered(c, text, cx, cy, tracking) {
+    const totalW = measureTrackedText(c, text, tracking);
+    let x = cx - totalW / 2;
+    const prevAlign = c.textAlign;
+    c.textAlign = "left";
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      c.fillText(ch, x, cy);
+      x += c.measureText(ch).width + tracking;
+    }
+    c.textAlign = prevAlign;
+    return totalW;
   }
 
   function quadPoint(x1, y1, cx, cy, x2, y2, t) {
@@ -1235,7 +1277,7 @@
     const dx = x2 - x1;
     const dy = y2 - y1;
     const dist = Math.hypot(dx, dy) || 1;
-    const bend = clamp(dist * 0.12, 10, 52) * sign;
+    const bend = clamp(dist * 0.10, 8, 42) * sign;
     return [
       (x1 + x2) / 2 - (dy / dist) * bend,
       (y1 + y2) / 2 + (dx / dist) * bend,
@@ -1244,124 +1286,65 @@
 
   function renderFrame() {
     if (!viewW || !viewH) return;
+    const p = pal();
     const isPaper = STATE.theme === "paper";
     const fxTime = STATE.fxTime;
     const fxEnabled = !prefersReducedMotion || STATE.tourSeeking;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    /* ---- Layer 0: Deep Obsidian Space / Archival Paper Backdrop ---- */
-    ctx.fillStyle = isPaper ? "#f5f3ee" : "#04060a";
+    /* ---- Layer 0: Pure Pitch-Black #000000 / Archival Paper Ground ---- */
+    ctx.fillStyle = p.bg;
     ctx.fillRect(0, 0, viewW, viewH);
 
-    if (!isPaper) {
-      // Subtle multi-layered atmospheric space depth
-      const g1 = ctx.createRadialGradient(viewW * 0.34, viewH * 0.36, 20, viewW * 0.34, viewH * 0.36, viewW * 0.65);
-      g1.addColorStop(0, "rgba(48, 128, 224, 0.06)");
-      g1.addColorStop(0.5, "rgba(22, 42, 78, 0.03)");
-      g1.addColorStop(1, "rgba(4, 6, 10, 0)");
-      ctx.fillStyle = g1;
-      ctx.fillRect(0, 0, viewW, viewH);
-
-      const g2 = ctx.createRadialGradient(viewW * 0.74, viewH * 0.72, 20, viewW * 0.74, viewH * 0.72, viewW * 0.55);
-      g2.addColorStop(0, "rgba(155, 110, 255, 0.048)");
-      g2.addColorStop(1, "rgba(4, 6, 10, 0)");
-      ctx.fillStyle = g2;
-      ctx.fillRect(0, 0, viewW, viewH);
-    }
-
-    // Subtle world-space technical coordinate grid with smooth octave scaling
-    const rawStep = 140 * CAM.scale;
-    const gridPow = Math.pow(2, Math.floor(Math.log2(clamp(rawStep / 90, 0.125, 8))));
-    const worldStep = 140 / gridPow;
-    const screenStep = worldStep * CAM.scale;
-    if (screenStep >= 36 && screenStep <= 320) {
-      const [originSx, originSy] = worldToScreen(0, 0);
-      const startX = ((originSx % screenStep) + screenStep) % screenStep;
-      const startY = ((originSy % screenStep) + screenStep) % screenStep;
-
-      ctx.strokeStyle = isPaper ? "rgba(15, 23, 42, 0.042)" : "rgba(255, 255, 255, 0.025)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let x = startX; x < viewW; x += screenStep) { ctx.moveTo(x, 0); ctx.lineTo(x, viewH); }
-      for (let y = startY; y < viewH; y += screenStep) { ctx.moveTo(0, y); ctx.lineTo(viewW, y); }
-      ctx.stroke();
-
-      // Micro calibration crosshairs at grid intersections
-      ctx.strokeStyle = isPaper ? "rgba(15, 23, 42, 0.09)" : "rgba(255, 255, 255, 0.06)";
-      ctx.beginPath();
-      for (let x = startX; x < viewW; x += screenStep) {
-        for (let y = startY; y < viewH; y += screenStep) {
-          ctx.moveTo(x - 3, y); ctx.lineTo(x + 3, y);
-          ctx.moveTo(x, y - 3); ctx.lineTo(x, y + 3);
-        }
-      }
-      ctx.stroke();
-    }
-
     const focus = computeActiveFocus();
+    const activeNode = focus ? NODE_BY_ID.get(focus.activeId) : null;
     const isFiltering = Boolean(STATE.healthFilter || STATE.ownerFilter);
     const visNodes = visibleNodes();
     const visSet = new Set(visNodes.map((n) => n.id));
-    const edgePalette = EDGE_COLORS[STATE.theme] || EDGE_COLORS.obsidian;
 
     // Blast shockwave distance computation (world space)
     let shockWorldR = Infinity;
     let shockCenter = null;
     let shockMaxR = 400;
-    if (focus && focus.mode === "blast") {
-      const epi = NODE_BY_ID.get(focus.activeId);
-      if (epi) {
-        shockCenter = epi;
-        let maxD = 260;
-        for (const nid of focus.set) {
-          const nd = NODE_BY_ID.get(nid);
-          if (nd) maxD = Math.max(maxD, Math.hypot(nd.x - epi.x, nd.y - epi.y));
-        }
-        shockMaxR = maxD + 75;
-        shockWorldR = fxEnabled ? easeOutCubic(STATE.shockProgress) * shockMaxR : shockMaxR;
+    if (focus && focus.mode === "blast" && activeNode) {
+      shockCenter = activeNode;
+      let maxD = 260;
+      for (const nid of focus.set) {
+        const nd = NODE_BY_ID.get(nid);
+        if (nd) maxD = Math.max(maxD, Math.hypot(nd.x - activeNode.x, nd.y - activeNode.y));
       }
+      shockMaxR = maxD + 75;
+      shockWorldR = fxEnabled ? easeOutCubic(STATE.shockProgress) * shockMaxR : shockMaxR;
     }
 
-    /* ---- Layer 1: Feathered Radial Nebula Neighborhood Contours ---- */
+    /* ---- Layer 1: Pure-White Subtle Radial Cluster Mist Halos ---- */
     if (STATE.layers.features) {
-      const nebulaDim = focus ? (focus.mode === "blast" ? 0.35 : 0.45) : (STATE.lens === "gaps" ? 0.45 : 1);
+      const globalHaloMult = focus ? (focus.mode === "blast" ? 0.32 : 0.42) : (STATE.lens === "gaps" ? 0.45 : 1);
       for (const c of CLUSTERS) {
         const [sx, sy] = worldToScreen(c.cx, c.cy);
-        const sr = c.nebulaR * CAM.scale;
+        const sr = c.haloR * CAM.scale;
         if (sx + sr < -40 || sx - sr > viewW + 40 || sy + sr < -40 || sy - sr > viewH + 40) continue;
 
-        const baseHex = isPaper ? c.paperColor : c.darkColor;
-        const innerAlpha = (isPaper ? 0.085 : 0.125) * nebulaDim;
-        const midAlpha = (isPaper ? 0.032 : 0.045) * nebulaDim;
+        const isClusterActive = activeNode && activeNode.clusterId === c.id;
+        const mult = isClusterActive ? 1.25 : globalHaloMult;
+        const peak = (isPaper ? 0.048 : 0.072) * mult;
+        const mid = (isPaper ? 0.016 : 0.024) * mult;
 
-        const grad = ctx.createRadialGradient(sx, sy, sr * 0.08, sx, sy, sr);
-        grad.addColorStop(0, rgba(baseHex, innerAlpha));
-        grad.addColorStop(0.58, rgba(baseHex, midAlpha));
-        grad.addColorStop(1, rgba(baseHex, 0));
+        const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+        grad.addColorStop(0, `rgba(${p.haloRgb},${peak})`);
+        grad.addColorStop(0.55, `rgba(${p.haloRgb},${mid})`);
+        grad.addColorStop(1, `rgba(${p.haloRgb},0)`);
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(sx, sy, sr, 0, Math.PI * 2);
         ctx.fill();
-
-        // Delicate orbital contour ring
-        const contourR = c.radius * CAM.scale;
-        ctx.save();
-        ctx.strokeStyle = rgba(baseHex, (isPaper ? 0.16 : 0.15) * nebulaDim);
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 6]);
-        ctx.beginPath();
-        ctx.arc(sx, sy, contourR, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
       }
     }
 
-    /* ---- Layer 2 & 3: Ambient Curved Bezier Edges + Active Flare + Animated Light Packets ---- */
+    /* ---- Layer 2: Whisper-Fine Monochrome Hairline Bezier Edges + Active Illuminated Paths ---- */
     const activeEdges = [];
     if (STATE.layers.edges) {
-      // Ambient rest edges pass
-      ctx.lineWidth = 0.85;
       for (const e of EDGES) {
         const a = NODE_BY_ID.get(e.a);
         const b = NODE_BY_ID.get(e.b);
@@ -1399,101 +1382,117 @@
           continue;
         }
 
-        // Rest / dimmed ambient edge
-        let alpha = isPaper ? 0.08 : 0.06;
-        if (focus) alpha = focus.mode === "blast" ? 0.015 : 0.022;
-        else if (isFiltering) {
-          const hit = matchesHealthOrOwnerFilter(a) || matchesHealthOrOwnerFilter(b);
-          alpha = hit ? 0.14 : 0.018;
-        } else if (STATE.lens === "gaps") {
-          alpha = 0.028;
-        }
-        if (e.t === "in_repo" && !focus) alpha *= 0.65;
+        // Rest hairline edge: intra-cluster / local at ~0.11, cross-cluster / repo quieter at ~0.055
+        const isIntra = a.clusterId && b.clusterId && a.clusterId === b.clusterId;
+        const isLongCross = e.t === "in_repo" || e.t === "deploys_from" || (a.k === "feature" && b.k === "feature" && !isIntra);
+        let alpha = isLongCross ? (isPaper ? 0.055 : 0.052) : (isPaper ? 0.115 : 0.11);
 
-        ctx.strokeStyle = isPaper ? `rgba(15, 23, 42, ${alpha})` : `rgba(214, 228, 255, ${alpha})`;
+        if (focus) {
+          alpha = focus.mode === "blast" ? 0.022 : 0.030;
+        } else if (isFiltering) {
+          const hit = matchesHealthOrOwnerFilter(a) || matchesHealthOrOwnerFilter(b);
+          alpha = hit ? 0.18 : 0.022;
+        } else if (STATE.lens === "gaps") {
+          alpha = 0.042;
+        } else if (STATE.lens === "health") {
+          alpha = isIntra ? 0.10 : 0.042;
+        }
+
+        ctx.strokeStyle = `rgba(${p.edgeRgb},${alpha})`;
+        ctx.lineWidth = isLongCross ? 0.55 : 0.72;
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.quadraticCurveTo(cx, cy, x2, y2);
         ctx.stroke();
       }
 
-      // Active glowing edges pass
+      // Active illuminated edges + delicate minimal traveling photon dots
+      const activeIsFailFeature = activeNode && activeNode.k === "feature" && healthBucket(activeNode) === "fail";
+      const activeIsFeature = activeNode && activeNode.k === "feature";
+
       for (const item of activeEdges) {
         const { e, x1, y1, cx, cy, x2, y2 } = item;
         const isBlast = focus && focus.mode === "blast";
-        let col = edgePalette[e.t] || edgePalette.depends_on;
+        const directTouch = focus && (e.a === focus.activeId || e.b === focus.activeId);
+
+        let col = p.ink;
+        let lineAlpha = directTouch ? 0.72 : 0.36;
+        let lineW = directTouch ? 1.15 : 0.85;
+
         if (isBlast) {
           const hopA = focus.blast.hopMap.get(e.a)?.hop ?? 0;
           const hopB = focus.blast.hopMap.get(e.b)?.hop ?? 0;
           const maxHop = Math.max(hopA, hopB);
-          col = maxHop <= 1 ? (isPaper ? "#0284c7" : "#35d0f2") : (isPaper ? "#dc2638" : "#ff6b74");
+          if (maxHop <= 1) {
+            col = p.fail;
+            lineAlpha = 0.82;
+            lineW = 1.25;
+          } else if (maxHop === 2) {
+            col = p.failSoft;
+            lineAlpha = 0.56;
+            lineW = 0.95;
+          } else {
+            col = p.ink;
+            lineAlpha = 0.42;
+            lineW = 0.8;
+          }
+        } else if (activeIsFailFeature) {
+          col = p.fail;
+          lineAlpha = directTouch ? 0.78 : 0.42;
+        } else if (activeIsFeature && directTouch) {
+          col = p.pass;
+          lineAlpha = 0.70;
         }
-        const directTouch = focus && (e.a === focus.activeId || e.b === focus.activeId);
 
-        // Soft outer luminous bloom
-        ctx.strokeStyle = rgba(col, directTouch ? 0.22 : 0.12);
-        ctx.lineWidth = directTouch ? 4.4 : 2.8;
+        ctx.strokeStyle = rgba(col, lineAlpha);
+        ctx.lineWidth = lineW;
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.quadraticCurveTo(cx, cy, x2, y2);
         ctx.stroke();
 
-        // Crisp inner filament
-        ctx.strokeStyle = rgba(col, directTouch ? 0.88 : 0.52);
-        ctx.lineWidth = directTouch ? 1.5 : 1.05;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.quadraticCurveTo(cx, cy, x2, y2);
-        ctx.stroke();
-
-        // Animated glowing light packets streaming along active Bezier curves
+        // Delicate minimal traveling photon dots (surgical Swiss precision, zero fuzzy neon clouds)
         if (fxEnabled) {
           const packetCount = directTouch ? 2 : 1;
-          const speed = isBlast ? 0.52 : 0.42;
-          for (let p = 0; p < packetCount; p++) {
-            const u = (fxTime * speed + e.phase + p * 0.5) % 1;
-            // In blast mode, flow outward from epicenter (b -> a when runs_on/dependencies)
+          const speed = isBlast ? 0.42 : 0.34;
+          for (let pk = 0; pk < packetCount; pk++) {
+            const u = (fxTime * speed + e.phase + pk * 0.5) % 1;
             const tPos = isBlast ? (1 - u) : u;
             const [px, py] = quadPoint(x1, y1, cx, cy, x2, y2, tPos);
 
-            // Comet tail (short trailing segment along curve)
-            const tailStep = isBlast ? 0.065 : -0.065;
+            const tailStep = isBlast ? 0.055 : -0.055;
             const tTail = clamp(tPos + tailStep, 0, 1);
             const [tx, ty] = quadPoint(x1, y1, cx, cy, x2, y2, tTail);
+
             const tailGrad = ctx.createLinearGradient(tx, ty, px, py);
             tailGrad.addColorStop(0, rgba(col, 0));
-            tailGrad.addColorStop(1, rgba(col, 0.92));
+            tailGrad.addColorStop(1, rgba(col, 0.85));
             ctx.strokeStyle = tailGrad;
-            ctx.lineWidth = directTouch ? 2.4 : 1.8;
+            ctx.lineWidth = directTouch ? 1.5 : 1.15;
             ctx.beginPath();
             ctx.moveTo(tx, ty);
             ctx.lineTo(px, py);
             ctx.stroke();
 
-            // Glowing photon head
-            const bloom = ctx.createRadialGradient(px, py, 0.5, px, py, directTouch ? 7.5 : 5.5);
-            bloom.addColorStop(0, "#ffffff");
-            bloom.addColorStop(0.35, rgba(col, 0.85));
-            bloom.addColorStop(1, rgba(col, 0));
-            ctx.fillStyle = bloom;
+            ctx.fillStyle = col;
             ctx.beginPath();
-            ctx.arc(px, py, directTouch ? 7.5 : 5.5, 0, Math.PI * 2);
+            ctx.arc(px, py, directTouch ? 2.1 : 1.6, 0, Math.PI * 2);
             ctx.fill();
           }
         }
       }
     }
 
-    /* ---- Layer 4: Expanding Blast-Radius Shockwave Rings ---- */
+    /* ---- Layer 3: Expanding Surgical #f2665f Coral Blast Shockwave Rings ---- */
     if (focus && focus.mode === "blast" && shockCenter) {
       const [ex, ey] = worldToScreen(shockCenter.x, shockCenter.y);
       const waveScreenR = shockWorldR * CAM.scale;
-      const p = STATE.shockProgress;
+      const prog = STATE.shockProgress;
 
-      // Subtle concentric radar distance rings around epicenter
+      // Delicate concentric coral radar distance rings
       ctx.save();
-      ctx.strokeStyle = isPaper ? "rgba(220, 38, 56, 0.14)" : "rgba(255, 92, 102, 0.16)";
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = rgba(p.fail, isPaper ? 0.16 : 0.15);
+      ctx.lineWidth = 0.85;
       ctx.setLineDash([3, 7]);
       for (const mult of [0.38, 0.72, 1.0]) {
         const rr = shockMaxR * mult * CAM.scale;
@@ -1503,34 +1502,34 @@
       }
       ctx.restore();
 
-      // Primary expanding shockwave crest — razor-sharp cyan/crimson plasma ring
-      if (p < 0.995 && waveScreenR > 4) {
-        const fade = Math.sin(clamp(p, 0, 1) * Math.PI);
-        const band = clamp(waveScreenR * 0.14, 18, 48);
-        const swGrad = ctx.createRadialGradient(ex, ey, Math.max(1, waveScreenR - band), ex, ey, waveScreenR + 5);
-        swGrad.addColorStop(0, "rgba(255, 92, 102, 0)");
-        swGrad.addColorStop(0.62, rgba("#ff5c66", 0.15 * fade));
-        swGrad.addColorStop(0.92, rgba("#35d0f2", 0.46 * fade));
-        swGrad.addColorStop(1, "rgba(53, 208, 242, 0)");
+      // Primary expanding coral shockwave crest
+      if (prog < 0.995 && waveScreenR > 4) {
+        const fade = Math.sin(clamp(prog, 0, 1) * Math.PI);
+        const band = clamp(waveScreenR * 0.10, 14, 38);
+        const swGrad = ctx.createRadialGradient(ex, ey, Math.max(1, waveScreenR - band), ex, ey, waveScreenR + 2);
+        swGrad.addColorStop(0, rgba(p.fail, 0));
+        swGrad.addColorStop(0.75, rgba(p.fail, 0.16 * fade));
+        swGrad.addColorStop(1, rgba(p.fail, 0));
         ctx.fillStyle = swGrad;
         ctx.beginPath();
-        ctx.arc(ex, ey, waveScreenR + 5, 0, Math.PI * 2);
+        ctx.arc(ex, ey, waveScreenR + 2, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = rgba("#7eeeff", 0.78 * fade);
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = rgba(p.fail, 0.86 * fade);
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(ex, ey, waveScreenR, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Continuous subtle crimson heartbeat pulse from epicenter while isolated
+      // Continuous coral sonar heartbeat rings radiating from blast epicenter
       if (fxEnabled) {
         for (let k = 0; k < 2; k++) {
-          const rp = (fxTime * 0.45 + k * 0.5) % 1;
-          const rr = 14 + easeOutCubic(rp) * (shockMaxR * 0.55 * CAM.scale);
-          ctx.strokeStyle = rgba("#ff5c66", (1 - rp) * 0.32);
-          ctx.lineWidth = 1.4;
+          const rp = (fxTime / 3.4 + k * 0.5) % 1;
+          const eased = easeOutExpo(rp);
+          const rr = 14 + eased * (shockMaxR * 0.42 * CAM.scale);
+          ctx.strokeStyle = rgba(p.fail, (1 - eased) * 0.42);
+          ctx.lineWidth = 1.15;
           ctx.beginPath();
           ctx.arc(ex, ey, rr, 0, Math.PI * 2);
           ctx.stroke();
@@ -1538,8 +1537,8 @@
       }
     }
 
-    /* ---- Layer 5: Luminous Node Halos + Crisp Geometric Silhouettes ---- */
-    const scaleFactor = clamp(Math.pow(CAM.scale, 0.55), 0.72, 1.85);
+    /* ---- Layer 4: Swiss Monochrome Star-Chart Nodes + Surgical 2-Color Signals ---- */
+    const scaleFactor = clamp(Math.pow(CAM.scale, 0.52), 0.74, 1.80);
     const drawOrder = [];
 
     for (const n of visNodes) {
@@ -1547,8 +1546,8 @@
       if (sx < -48 || sx > viewW + 48 || sy < -48 || sy > viewH + 48) continue;
 
       let lit = true;
-      let alpha = 0.96;
-      let overrideColor = null;
+      let alpha = 1.0;
+      let blastHop = -1;
       let flashBoost = 0;
 
       if (focus) {
@@ -1556,22 +1555,18 @@
           const hopInfo = focus.blast.hopMap.get(n.id);
           if (hopInfo) {
             const distFromEpi = shockCenter ? Math.hypot(n.x - shockCenter.x, n.y - shockCenter.y) : 0;
-            const reached = distFromEpi <= shockWorldR + 12;
+            const reached = distFromEpi <= shockWorldR + 14;
             if (reached) {
               lit = true;
-              alpha = 1;
-              if (hopInfo.hop === 0) overrideColor = isPaper ? "#0284c7" : "#35d0f2";
-              else if (hopInfo.hop === 1) overrideColor = isPaper ? "#d97706" : "#5b9dff";
-              else overrideColor = isPaper ? "#dc2638" : "#ff5c66";
-              // Impact ignition flash right as shockwave crest crosses node
+              alpha = 1.0;
+              blastHop = hopInfo.hop;
               const waveDelta = shockWorldR - distFromEpi;
-              if (waveDelta >= -12 && waveDelta < 85 && STATE.shockProgress < 0.99) {
-                flashBoost = 1 - Math.abs(waveDelta - 20) / 70;
-                flashBoost = clamp(flashBoost, 0, 1);
+              if (waveDelta >= -12 && waveDelta < 80 && STATE.shockProgress < 0.99) {
+                flashBoost = clamp(1 - Math.abs(waveDelta - 18) / 64, 0, 1);
               }
             } else {
               lit = false;
-              alpha = 0.14;
+              alpha = 0.10;
             }
           } else {
             lit = false;
@@ -1579,27 +1574,33 @@
           }
         } else {
           lit = focus.set.has(n.id);
-          alpha = lit ? 0.98 : 0.13;
+          alpha = lit ? 1.0 : 0.14;
         }
       } else if (isFiltering) {
         lit = matchesHealthOrOwnerFilter(n);
-        alpha = lit ? 0.98 : 0.11;
+        alpha = lit ? 1.0 : 0.11;
       } else if (STATE.lens === "gaps") {
-        const sev = gapSeverity(n);
-        lit = sev >= 2;
-        alpha = sev >= 2 ? 0.98 : sev === 1 ? 0.52 : 0.22;
+        if (n.k !== "feature") {
+          lit = false;
+          alpha = 0.18;
+        } else {
+          const sev = gapSeverity(n);
+          lit = sev >= 2;
+          alpha = sev >= 2 ? 1.0 : sev === 1 ? 0.52 : 0.24;
+        }
       } else if (STATE.lens === "blast") {
-        if (n.k === "resource" && n.blastCount >= 8) { lit = true; alpha = 1; }
-        else if (n.k === "repo") { lit = true; alpha = 0.72; }
-        else { lit = false; alpha = 0.36; }
+        if (n.k === "resource" && n.blastCount >= 8) { lit = true; alpha = 1.0; }
+        else if (n.k === "repo") { lit = true; alpha = 0.58; }
+        else { lit = false; alpha = 0.24; }
       }
 
       const isSelected = n.id === STATE.selectedId;
       const isHover = n.id === STATE.hoverId;
-      const isFail = n.k === "feature" && healthBucket(n) === "fail";
-      const zRank = isSelected ? 5 : isHover ? 4 : isFail ? 3 : lit ? (n.k === "resource" ? 2 : 1) : 0;
+      const hb = healthBucket(n);
+      const isFail = n.k === "feature" && hb === "fail";
+      const zRank = isSelected ? 5 : isHover ? 4 : (isFail && (STATE.lens === "health" || STATE.lens === "gaps")) ? 3 : lit ? (n.k === "resource" ? 2 : 1) : 0;
 
-      drawOrder.push({ n, sx, sy, lit, alpha, overrideColor, flashBoost, isSelected, isHover, isFail, zRank });
+      drawOrder.push({ n, sx, sy, lit, alpha, blastHop, flashBoost, isSelected, isHover, hb, isFail, zRank });
     }
 
     drawOrder.sort((a, b) => a.zRank - b.zRank);
@@ -1607,123 +1608,226 @@
     const labelCandidates = [];
 
     for (const item of drawOrder) {
-      const { n, sx, sy, lit, alpha, overrideColor, flashBoost, isSelected, isHover, isFail } = item;
-      const col = overrideColor || nodeColor(n);
+      const { n, sx, sy, lit, alpha, blastHop, flashBoost, isSelected, isHover, hb, isFail } = item;
       const baseR = nodeRadius(n) * scaleFactor;
-      const r = baseR * (isSelected ? 1.24 : isHover ? 1.16 : 1) + flashBoost * 4;
+      const r = baseR * (isSelected ? 1.32 : isHover ? 1.18 : 1) + flashBoost * 2.8;
 
-      // Breathing crimson alert rings on failing checks!
-      if (isFail && (lit || STATE.lens === "health" || !focus)) {
-        const alertIntensity = STATE.lens === "health" ? 1.15 : (focus && !lit ? 0.25 : 0.9);
-        if (fxEnabled) {
-          for (let ring = 0; ring < 2; ring++) {
-            const phase = (fxTime * 0.58 + ring * 0.5 + hashStr(n.id) * 0.3) % 1;
-            const ringR = r + 3 + easeOutCubic(phase) * (STATE.lens === "health" ? 28 : 20);
-            ctx.strokeStyle = rgba("#ff5c66", (1 - phase) * 0.72 * alertIntensity);
-            ctx.lineWidth = 1.6;
-            ctx.beginPath();
-            ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-        }
-        const failAura = ctx.createRadialGradient(sx, sy, r * 0.5, sx, sy, r * 3.8);
-        failAura.addColorStop(0, rgba("#ff5c66", 0.42 * alertIntensity));
-        failAura.addColorStop(1, "rgba(255, 92, 102, 0)");
-        ctx.fillStyle = failAura;
+      // 1) Expanding sonar rings
+      if (isSelected) {
+        const ringCol = (focus && focus.mode === "blast") || isFail ? p.fail : (n.k === "feature" ? p.pass : p.ink);
+        drawSonarRings(ctx, sx, sy, r, ringCol, fxTime, fxEnabled, 3.0, 0);
+      } else if (isFail && (STATE.lens === "health" || STATE.lens === "gaps") && (lit || !focus)) {
+        drawSonarRings(ctx, sx, sy, r, p.fail, fxTime, fxEnabled, 2.75, n.seed);
+      } else if (STATE.lens === "blast" && !focus && n.k === "resource" && n.blastCount >= 25) {
+        drawSonarRings(ctx, sx, sy, r, p.fail, fxTime, fxEnabled, 2.4, n.seed);
+      }
+
+      // 2) Subtle whisper glow ONLY for active/selected node or pulsing failing canary (never rainbow glow soup!)
+      if (!isPaper && (isSelected || (isFail && (STATE.lens === "health" || STATE.lens === "gaps") && lit))) {
+        const glowCol = (focus && focus.mode === "blast") || isFail ? p.fail : (n.k === "feature" ? p.pass : p.ink);
+        const glowR = r * 3.4 + flashBoost * 10;
+        const glow = ctx.createRadialGradient(sx, sy, r * 0.2, sx, sy, glowR);
+        glow.addColorStop(0, rgba(glowCol, isSelected ? 0.30 : 0.22));
+        glow.addColorStop(1, rgba(glowCol, 0));
+        ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(sx, sy, r * 3.8, 0, Math.PI * 2);
+        ctx.arc(sx, sy, glowR, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // In Blast Radius lens (resting), invite clicks on major infra hubs with a soft pulsing ring
-      if (STATE.lens === "blast" && !focus && n.k === "resource" && n.blastCount >= 20 && fxEnabled) {
-        const phase = (fxTime * 0.42 + hashStr(n.id)) % 1;
-        const ringR = r + 5 + easeOutCubic(phase) * 28;
-        ctx.strokeStyle = rgba(col, (1 - phase) * 0.55);
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // Luminous radial node halo scaled by degree/centrality
-      if ((lit || isSelected || isHover) && !isPaper) {
-        const haloMult = isSelected ? 3.8 : isHover ? 3.2 : (n.k === "resource" ? 2.9 : 2.1 + n.degNorm * 1.1);
-        const haloR = r * haloMult + flashBoost * 14;
-        const haloAlpha = isSelected ? 0.46 : isHover ? 0.36 : (n.k === "resource" ? 0.28 : 0.16 + n.degNorm * 0.14) + flashBoost * 0.35;
-        const halo = ctx.createRadialGradient(sx, sy, r * 0.25, sx, sy, haloR);
-        halo.addColorStop(0, rgba(flashBoost > 0.3 ? "#ffffff" : col, clamp(haloAlpha, 0, 0.75)));
-        halo.addColorStop(1, rgba(col, 0));
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.arc(sx, sy, haloR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Draw crisp geometric silhouette
+      // 3) Draw crisp node silhouette
       ctx.save();
       ctx.globalAlpha = alpha;
 
       if (n.k === "resource") {
-        drawRoundedSquare(ctx, sx, sy, r);
-        ctx.fillStyle = isPaper ? "#ffffff" : "#0b0f18";
+        // Hollow square □ (stroke rgba(255,255,255,0.52), fill #000000)
+        let strokeCol = p.serviceStroke;
+        let lineW = 1.15;
+        let coreCol = null;
+
+        if (blastHop === 0) {
+          strokeCol = p.fail;
+          lineW = 1.9;
+          coreCol = p.fail;
+        } else if (blastHop === 1) {
+          strokeCol = p.fail;
+          lineW = 1.6;
+          coreCol = p.fail;
+        } else if (blastHop >= 2) {
+          strokeCol = p.failSoft;
+          lineW = 1.4;
+        } else if (isSelected || isHover) {
+          strokeCol = p.ink;
+          lineW = 1.75;
+          coreCol = p.ink;
+        } else if (STATE.lens === "blast" && !focus) {
+          if (n.blastCount >= 25) { strokeCol = p.fail; lineW = 1.65; coreCol = p.fail; }
+          else if (n.blastCount >= 10) { strokeCol = p.ink; lineW = 1.35; }
+        } else if (STATE.lens === "health") {
+          strokeCol = isPaper ? "rgba(9,9,11,0.22)" : "rgba(255,255,255,0.22)";
+          lineW = 0.9;
+        }
+
+        drawSharpSquare(ctx, sx, sy, r);
+        ctx.fillStyle = p.bg;
         ctx.fill();
-        ctx.fillStyle = rgba(col, isSelected ? 0.36 : 0.24);
-        ctx.fill();
-        ctx.strokeStyle = flashBoost > 0.4 ? "#ffffff" : col;
-        ctx.lineWidth = isSelected ? 2.2 : 1.65;
+        ctx.strokeStyle = flashBoost > 0.45 ? p.ink : strokeCol;
+        ctx.lineWidth = lineW;
         ctx.stroke();
 
-        // Crisp inner architectural core mark
-        ctx.fillStyle = flashBoost > 0.4 ? "#ffffff" : col;
-        if (n.t === "database") {
-          const bw = r * 0.92;
-          ctx.fillRect(sx - bw / 2, sy - r * 0.36, bw, 1.7);
-          ctx.fillRect(sx - bw / 2, sy - 0.85, bw, 1.7);
-          ctx.fillRect(sx - bw / 2, sy + r * 0.36 - 1.5, bw, 1.7);
-        } else {
-          ctx.beginPath();
-          ctx.arc(sx, sy, Math.max(2, r * 0.28), 0, Math.PI * 2);
-          ctx.fill();
+        // Subtle inner pinpoint or DB lines when active or in blast focus
+        if (coreCol || (CAM.scale > 1.35 && lit)) {
+          ctx.fillStyle = coreCol || strokeCol;
+          if (n.t === "database") {
+            const bw = r * 0.9;
+            ctx.fillRect(sx - bw / 2, sy - r * 0.34, bw, 1.15);
+            ctx.fillRect(sx - bw / 2, sy - 0.55, bw, 1.15);
+            ctx.fillRect(sx - bw / 2, sy + r * 0.34 - 1.1, bw, 1.15);
+          } else {
+            ctx.beginPath();
+            ctx.arc(sx, sy, Math.max(1.5, r * 0.22), 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       } else if (n.k === "repo") {
+        // Hollow diamond ◇ (stroke rgba(255,255,255,0.38), fill #000000)
+        let strokeCol = p.repoStroke;
+        let lineW = 1.05;
+        if (blastHop === 0) { strokeCol = p.fail; lineW = 1.8; }
+        else if (blastHop >= 1) { strokeCol = p.failSoft; lineW = 1.4; }
+        else if (isSelected || isHover) { strokeCol = p.ink; lineW = 1.65; }
+        else if (STATE.lens === "health") {
+          strokeCol = isPaper ? "rgba(9,9,11,0.20)" : "rgba(255,255,255,0.20)";
+          lineW = 0.85;
+        }
+
         drawDiamond(ctx, sx, sy, r);
-        ctx.fillStyle = isPaper ? "#ffffff" : "#0d0f18";
+        ctx.fillStyle = p.bg;
         ctx.fill();
-        ctx.fillStyle = rgba(col, 0.25);
-        ctx.fill();
-        ctx.strokeStyle = col;
-        ctx.lineWidth = isSelected ? 2.2 : 1.5;
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = lineW;
         ctx.stroke();
       } else {
-        // Feature orb (●) — hollow ring for `checks: none` in Health & Gaps lenses
-        const isHollow = (STATE.lens === "health" || STATE.lens === "gaps") && healthBucket(n) === "none";
-        ctx.beginPath();
-        ctx.arc(sx, sy, r, 0, Math.PI * 2);
-        if (isHollow) {
-          ctx.fillStyle = isPaper ? "#f5f3ee" : "#04060a";
-          ctx.fill();
-          ctx.strokeStyle = col;
-          ctx.lineWidth = 1.85;
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = flashBoost > 0.45 ? "#ffffff" : col;
-          ctx.fill();
-          if (lit && !isPaper) {
-            ctx.strokeStyle = "rgba(255, 255, 255, 0.34)";
-            ctx.lineWidth = 0.8;
+        // Feature ●
+        if (blastHop >= 0) {
+          // Blast isolation hop hierarchy: 0/1 = #f2665f, 2 = soft coral, 3+ = white w/ coral hairline
+          ctx.beginPath();
+          ctx.arc(sx, sy, r + (blastHop <= 1 ? 1.2 : 0.4), 0, Math.PI * 2);
+          if (blastHop <= 1) {
+            ctx.fillStyle = flashBoost > 0.5 ? p.ink : p.fail;
+            ctx.fill();
+          } else if (blastHop === 2) {
+            ctx.fillStyle = flashBoost > 0.5 ? p.ink : p.failSoft;
+            ctx.fill();
+          } else {
+            ctx.fillStyle = p.ink;
+            ctx.fill();
+            ctx.strokeStyle = rgba(p.fail, 0.7);
+            ctx.lineWidth = 1.0;
             ctx.stroke();
           }
+        } else if (isSelected) {
+          // Selected / active feature: vivid #63d693 emerald (or #f2665f if failing)
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(r, 5.2), 0, Math.PI * 2);
+          ctx.fillStyle = isFail ? p.fail : p.pass;
+          ctx.fill();
+        } else if (STATE.lens === "health") {
+          // Swiss star-chart health dot grammar
+          if (hb === "live") {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fillStyle = p.pass;
+            ctx.fill();
+          } else if (hb === "fail") {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r + 0.5, 0, Math.PI * 2);
+            ctx.fillStyle = p.fail;
+            ctx.fill();
+          } else if (hb === "never") {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fillStyle = p.never;
+            ctx.fill();
+          } else if (hb === "none") {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fillStyle = p.bg;
+            ctx.fill();
+            ctx.strokeStyle = p.nocheck;
+            ctx.lineWidth = 1.3;
+            ctx.stroke();
+          } else if (hb === "planned") {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fillStyle = p.bg;
+            ctx.fill();
+            ctx.strokeStyle = p.nocheck;
+            ctx.lineWidth = 1.25;
+            ctx.setLineDash([2.4, 2.4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          } else {
+            // Retired: subtle muted cross
+            drawCross(ctx, sx, sy, r);
+            ctx.strokeStyle = p.retired;
+            ctx.lineWidth = 1.25;
+            ctx.stroke();
+          }
+        } else if (STATE.lens === "gaps") {
+          if (hb === "fail") {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fillStyle = p.fail;
+            ctx.fill();
+          } else if (hb === "none") {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fillStyle = p.bg;
+            ctx.fill();
+            ctx.strokeStyle = p.ink;
+            ctx.lineWidth = 1.55;
+            ctx.stroke();
+          } else if (hb === "never") {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fillStyle = p.never;
+            ctx.fill();
+          } else if (hb === "live") {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fillStyle = rgba(p.pass, 0.34);
+            ctx.fill();
+          } else {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r * 0.85, 0, Math.PI * 2);
+            ctx.fillStyle = p.retired;
+            ctx.fill();
+          }
+        } else {
+          // Default Star Chart (and Blast resting): pure monochrome pinpoint white stars with subtle twinkle
+          let starAlpha = n.baseAlpha;
+          if (lit && !focus && n.twinkle && fxEnabled) {
+            const tw = 0.5 + 0.5 * Math.sin(fxTime * ((Math.PI * 2) / 6.0) + n.twinklePhase);
+            starAlpha = lerp(0.32, 0.96, tw);
+          } else if (focus && lit) {
+            starAlpha = 1.0;
+          }
+          ctx.globalAlpha = alpha * starAlpha;
+          ctx.beginPath();
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          ctx.fillStyle = isHover ? (isFail ? p.fail : p.pass) : p.ink;
+          ctx.fill();
         }
       }
 
-      // Crisp selection / hover outer target ring
-      if (isSelected || isHover) {
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = isPaper ? "#0f131a" : "#ffffff";
-        ctx.lineWidth = isSelected ? 2.2 : 1.5;
+      // Crisp hover outer hairline ring
+      if (isHover && !isSelected) {
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = n.k === "feature" ? (isFail ? p.fail : p.pass) : p.ink;
+        ctx.lineWidth = 1.15;
         if (n.k === "resource") {
-          drawRoundedSquare(ctx, sx, sy, r + 3.5);
+          drawSharpSquare(ctx, sx, sy, r + 3.5);
           ctx.stroke();
         } else if (n.k === "repo") {
           drawDiamond(ctx, sx, sy, r + 3.5);
@@ -1734,95 +1838,124 @@
           ctx.stroke();
         }
       }
+
       ctx.restore();
 
-      // Queue label candidates strictly for lit / active nodes (never label dimmed nodes during isolation!)
-      const zoomNodeAlpha = smoothstep(1.2, 2.2, CAM.scale);
+      // Queue node label candidates cleanly
+      const zoomNodeAlpha = smoothstep(1.28, 2.25, CAM.scale);
       const isDirectActive = isSelected || isHover;
       const isFocusNeighbor = focus && lit && (focus.mode === "hover-select" || focus.blast?.hopMap.get(n.id)?.hop <= 1);
       const isBlastTopHub = !focus && STATE.lens === "blast" && n.k === "resource" && n.blastCount >= 12;
-      const isHealthFail = isFail && !focus;
-      const isCoreAnchor = !focus && n.k === "resource" && (n.id === "db-postgres-primary" || n.blastCount >= 24);
-      const isRepoVisible = n.k === "repo" && !focus && CAM.scale >= 0.5;
+      const isHealthFail = isFail && (STATE.lens === "health" || STATE.lens === "gaps") && !focus;
+      const isCoreAnchor = !focus && n.k === "resource" && n.id === "db-postgres-primary";
+      const isRepoVisible = n.k === "repo" && !focus && CAM.scale >= 0.48 && STATE.lens !== "health" && STATE.lens !== "gaps";
 
       let labelAlpha = 0;
       let priority = 0;
-      if (isDirectActive) { labelAlpha = 1; priority = 100; }
-      else if (isHealthFail) { labelAlpha = 0.96; priority = 88; }
-      else if (isBlastTopHub) { labelAlpha = 0.96; priority = 84; }
-      else if (isCoreAnchor) { labelAlpha = 0.9; priority = 76; }
-      else if (isFocusNeighbor) { labelAlpha = 0.94; priority = 72 + (n.k === "resource" ? 12 : n.degNorm * 10); }
-      else if (isFiltering && lit) { labelAlpha = 0.9; priority = 66 + n.degNorm * 10; }
-      else if (isRepoVisible) { labelAlpha = smoothstep(0.42, 0.82, CAM.scale) * 0.74; priority = 50; }
-      else if (zoomNodeAlpha > 0.04 && lit && !focus) { labelAlpha = zoomNodeAlpha * 0.88; priority = 20 + n.degNorm * 25; }
+      let labelStyle = "quiet"; // "active" | "fail" | "neighbor" | "quiet"
+
+      if (isDirectActive) {
+        labelAlpha = 1.0;
+        priority = 100;
+        labelStyle = (focus && focus.mode === "blast") || isFail ? "fail" : (n.k === "feature" ? "active" : "neighbor");
+      } else if (isHealthFail) {
+        labelAlpha = 0.96;
+        priority = 90;
+        labelStyle = "fail";
+      } else if (isBlastTopHub) {
+        labelAlpha = 0.94;
+        priority = 84;
+        labelStyle = n.blastCount >= 25 ? "fail" : "neighbor";
+      } else if (isFocusNeighbor) {
+        labelAlpha = 0.90;
+        priority = 72 + (n.k === "resource" ? 12 : n.degNorm * 10);
+        labelStyle = focus.mode === "blast" && blastHop <= 1 ? "fail" : "neighbor";
+      } else if (isFiltering && lit) {
+        labelAlpha = 0.88;
+        priority = 66 + n.degNorm * 10;
+        labelStyle = isFail ? "fail" : "neighbor";
+      } else if (isCoreAnchor && STATE.lens === "starchart") {
+        labelAlpha = 0.62;
+        priority = 55;
+        labelStyle = "quiet";
+      } else if (isRepoVisible) {
+        labelAlpha = smoothstep(0.42, 0.85, CAM.scale) * (isPaper ? 0.56 : 0.50);
+        priority = 42;
+        labelStyle = "quiet";
+      } else if (zoomNodeAlpha > 0.04 && lit && !focus) {
+        labelAlpha = zoomNodeAlpha * 0.82;
+        priority = 20 + n.degNorm * 24;
+        labelStyle = "neighbor";
+      }
 
       if (labelAlpha > 0.03) {
         labelCandidates.push({
-          n, sx, sy, r, col, labelAlpha, priority,
-          primary: isDirectActive || isHealthFail || isBlastTopHub,
-          mustDraw: isDirectActive,
+          n, sx, sy, r, labelAlpha, priority, labelStyle,
+          mustDraw: isDirectActive || isHealthFail,
         });
       }
     }
 
-    /* ---- Layer 6: Unified Collision-Free Area Pills & 4-Way Smart Node Labels ---- */
+    /* ---- Layer 5: Quiet Uppercase Tracked Area Labels + 4-Way Collision-Free Hairline Node Tags ---- */
     const placedBoxes = [];
-    const safeRight = STATE.selectedId && viewW > 720 ? viewW - 486 : viewW - 16;
-    const overlapsAny = (box) => placedBoxes.some((b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2));
+    const safeRight = STATE.selectedId && viewW > 760 ? viewW - 486 : viewW - 18;
+    const boxesOverlap = (a, b) => !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+    const overlapsAny = (box) => placedBoxes.some((b) => boxesOverlap(box, b));
 
-    // Step 6A: Draw smooth zoom-interpolated Neighborhood Area Pills FIRST and register their bounding boxes
-    const areaPillFade = (1 - smoothstep(1.35, 2.25, CAM.scale)) * (focus ? (focus.mode === "blast" ? 0.58 : 0.3) : 1);
-    if (STATE.layers.features && areaPillFade > 0.03) {
+    // Pre-collect visible lit/resource node hitboxes so labels never sit on top of sibling nodes
+    const nodeObstacles = [];
+    for (const item of drawOrder) {
+      if (item.lit || item.n.k === "resource") {
+        const pad = item.n.k === "resource" ? 9 : 6;
+        nodeObstacles.push({
+          id: item.n.id,
+          x1: item.sx - pad,
+          y1: item.sy - pad,
+          x2: item.sx + pad,
+          y2: item.sy + pad,
+        });
+      }
+    }
+    const hitsOtherNode = (box, selfId) => nodeObstacles.some((ob) => ob.id !== selfId && boxesOverlap(box, ob));
+
+    // Step 5A: Quiet uppercase tracked Swiss area labels (GEIST 11px, letter-spacing: 0.14em, rgba(255,255,255,0.38))
+    const areaBaseFade = (1 - smoothstep(1.55, 2.45, CAM.scale));
+    if (STATE.layers.features && areaBaseFade > 0.03) {
       ctx.save();
-      ctx.font = "600 10.5px 'Geist', -apple-system, sans-serif";
-      ctx.textAlign = "center";
+      ctx.font = "400 11px 'Geist', 'Helvetica Neue', Arial, sans-serif";
       ctx.textBaseline = "middle";
+      const tracking = 1.54; // 0.14em at 11px
+
       for (const c of CLUSTERS) {
-        // Position pill cleanly on the top rim of each cluster disc
-        const [sx, sy] = worldToScreen(c.cx, c.cy - c.radius - 12);
-        if (sx < 54 || sx > safeRight - 54 || sy < 68 || sy > viewH - 54) continue;
-        const baseHex = isPaper ? c.paperColor : c.darkColor;
+        const [sx, sy] = worldToScreen(c.cx, c.cy - c.radius - 13);
         const txt = `${c.label.toUpperCase()}  ${c.ids.length}`;
-        const tw = ctx.measureText(txt).width;
-        const padX = 10;
-        const bw = tw + padX * 2 + 9;
-        const bh = 22;
-        const bx = sx - bw / 2;
-        const by = sy - bh / 2;
-        const box = { x1: bx - 5, y1: by - 4, x2: bx + bw + 5, y2: by + bh + 4 };
+        const tw = measureTrackedText(ctx, txt, tracking);
+        if (sx - tw / 2 < 18 || sx + tw / 2 > safeRight - 14 || sy < 66 || sy > viewH - 54) continue;
+
+        const isClusterActive = activeNode && activeNode.clusterId === c.id;
+        const zoomBright = smoothstep(0.75, 1.35, CAM.scale) * 0.24;
+        let alpha = (isPaper ? 0.48 : 0.40) + zoomBright;
+        if (isClusterActive) alpha = 0.88;
+        else if (focus) alpha *= focus.mode === "blast" ? 0.62 : 0.34;
+        alpha *= areaBaseFade;
+        if (alpha < 0.04) continue;
+
+        const box = { x1: sx - tw / 2 - 8, y1: sy - 11, x2: sx + tw / 2 + 8, y2: sy + 11 };
         if (overlapsAny(box)) continue;
         placedBoxes.push(box);
 
-        ctx.globalAlpha = areaPillFade;
-        const pr = bh / 2;
-        ctx.beginPath();
-        ctx.moveTo(bx + pr, by);
-        ctx.lineTo(bx + bw - pr, by);
-        ctx.arc(bx + bw - pr, by + pr, pr, -Math.PI / 2, Math.PI / 2);
-        ctx.lineTo(bx + pr, by + bh);
-        ctx.arc(bx + pr, by + pr, pr, Math.PI / 2, -Math.PI / 2);
-        ctx.closePath();
-
-        ctx.fillStyle = isPaper ? "rgba(252, 250, 246, 0.92)" : "rgba(7, 9, 14, 0.86)";
-        ctx.fill();
-        ctx.strokeStyle = rgba(baseHex, isPaper ? 0.48 : 0.38);
-        ctx.lineWidth = 1;
-        ctx.stroke();
-
-        ctx.fillStyle = baseHex;
-        ctx.beginPath();
-        ctx.arc(bx + 10, sy, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = isPaper ? "#11141c" : "rgba(248, 250, 252, 0.92)";
-        ctx.fillText(txt, sx + 5, sy + 0.5);
+        ctx.shadowColor = p.shadowBg;
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = `rgba(${p.labelInk},${clamp(alpha, 0, 0.92)})`;
+        drawTrackedTextCentered(ctx, txt, sx, sy, tracking);
+        ctx.shadowBlur = 0;
       }
       ctx.restore();
     }
 
-    // Step 6B: 4-way smart collision-free Node Labels (dodging Area Pills & sibling labels!)
+    // Step 5B: 4-way collision-free Swiss hairline node labels (dodging area labels, sibling labels & sibling nodes!)
     labelCandidates.sort((a, b) => b.priority - a.priority);
-    const maxLabels = focus ? 22 : 24;
+    const maxLabels = focus ? 20 : 22;
     let shown = 0;
 
     ctx.save();
@@ -1830,44 +1963,54 @@
     ctx.textBaseline = "middle";
     for (const item of labelCandidates) {
       if (shown >= maxLabels && !item.mustDraw) break;
-      const { n, sx, sy, r, col, labelAlpha, primary, mustDraw } = item;
-      ctx.font = primary
-        ? "600 11.5px 'Geist', -apple-system, sans-serif"
-        : "500 10.5px 'Geist', -apple-system, sans-serif";
+      const { n, sx, sy, r, labelAlpha, labelStyle, mustDraw } = item;
+      const isPrimary = labelStyle === "active" || labelStyle === "fail";
+      const isQuiet = labelStyle === "quiet";
+
+      ctx.font = isQuiet
+        ? "400 10px 'Geist Mono', ui-monospace, Menlo, monospace"
+        : isPrimary
+          ? "500 11.5px 'Geist', 'Helvetica Neue', sans-serif"
+          : "400 10.5px 'Geist', 'Helvetica Neue', sans-serif";
 
       let labelText = n.k === "resource" && STATE.lens === "blast" && !focus && n.blastCount >= 12
         ? `${n.id} · ${n.blastCount}`
-        : (n.k === "repo" ? (n.repo_name || n.name) : (primary ? n.name : n.id));
+        : (n.k === "repo" ? (n.repo_name || n.name) : (isPrimary ? n.name : n.id));
       if (labelText.length > 32) labelText = `${labelText.slice(0, 30)}…`;
 
       const tw = ctx.measureText(labelText).width;
-      const bw = tw + 12;
-      const bh = 20;
+      const padX = isQuiet ? 4 : 7;
+      const bw = tw + padX * 2;
+      const bh = isQuiet ? 16 : 20;
 
-      // Try 4 clean anchor positions: right, left, below, above
       const offsets = [
-        { x1: sx + r + 7, y1: sy - bh / 2 },
-        { x1: sx - r - 7 - bw, y1: sy - bh / 2 },
-        { x1: sx - bw / 2, y1: sy + r + 7 },
-        { x1: sx - bw / 2, y1: sy - r - 7 - bh },
+        { x1: sx + r + 8, y1: sy - bh / 2 },
+        { x1: sx - r - 8 - bw, y1: sy - bh / 2 },
+        { x1: sx - bw / 2, y1: sy + r + 8 },
+        { x1: sx - bw / 2, y1: sy - r - 8 - bh },
       ];
 
       let chosen = null;
+      // Pass 1: find placement dodging both labels AND other visible nodes
       for (const cand of offsets) {
         const box = { x1: cand.x1, y1: cand.y1, x2: cand.x1 + bw, y2: cand.y1 + bh };
-        if (box.x1 < 14 || box.x2 > safeRight || box.y1 < 62 || box.y2 > viewH - 52) continue;
+        if (box.x1 < 14 || box.x2 > safeRight || box.y1 < 62 || box.y2 > viewH - 54) continue;
         const padBox = { x1: box.x1 - 3, y1: box.y1 - 3, x2: box.x2 + 3, y2: box.y2 + 3 };
-        if (!overlapsAny(padBox)) { chosen = { box, padBox }; break; }
+        if (!overlapsAny(padBox) && !hitsOtherNode(box, n.id)) { chosen = { box, padBox }; break; }
+      }
+      // Pass 2: fallback for high-priority labels avoiding label overlaps only
+      if (!chosen && !isQuiet) {
+        for (const cand of offsets) {
+          const box = { x1: cand.x1, y1: cand.y1, x2: cand.x1 + bw, y2: cand.y1 + bh };
+          if (box.x1 < 14 || box.x2 > safeRight || box.y1 < 62 || box.y2 > viewH - 54) continue;
+          const padBox = { x1: box.x1 - 3, y1: box.y1 - 3, x2: box.x2 + 3, y2: box.y2 + 3 };
+          if (!overlapsAny(padBox)) { chosen = { box, padBox }; break; }
+        }
       }
       if (!chosen && mustDraw) {
-        const box = {
-          x1: clamp(sx + r + 7, 14, Math.max(14, safeRight - bw)),
-          y1: clamp(sy - bh / 2, 64, viewH - 56 - bh),
-          x2: 0,
-          y2: 0,
-        };
-        box.x2 = box.x1 + bw;
-        box.y2 = box.y1 + bh;
+        const x1 = clamp(sx + r + 8, 14, Math.max(14, safeRight - bw));
+        const y1 = clamp(sy - bh / 2, 64, viewH - 56 - bh);
+        const box = { x1, y1, x2: x1 + bw, y2: y1 + bh };
         chosen = { box, padBox: box };
       }
       if (!chosen) continue;
@@ -1877,40 +2020,72 @@
 
       const box = chosen.box;
       ctx.globalAlpha = labelAlpha;
-      const rr = 5;
-      ctx.beginPath();
-      ctx.moveTo(box.x1 + rr, box.y1);
-      ctx.lineTo(box.x2 - rr, box.y1);
-      ctx.quadraticCurveTo(box.x2, box.y1, box.x2, box.y1 + rr);
-      ctx.lineTo(box.x2, box.y2 - rr);
-      ctx.quadraticCurveTo(box.x2, box.y2, box.x2 - rr, box.y2);
-      ctx.lineTo(box.x1 + rr, box.y2);
-      ctx.quadraticCurveTo(box.x1, box.y2, box.x1, box.y2 - rr);
-      ctx.lineTo(box.x1, box.y1 + rr);
-      ctx.quadraticCurveTo(box.x1, box.y1, box.x1 + rr, box.y1);
-      ctx.closePath();
 
-      ctx.fillStyle = isPaper
-        ? (primary ? "rgba(255, 255, 255, 0.97)" : "rgba(252, 250, 246, 0.9)")
-        : (primary ? "rgba(6, 8, 13, 0.95)" : "rgba(7, 10, 16, 0.86)");
-      ctx.fill();
-      ctx.strokeStyle = primary ? rgba(col, 0.72) : (isPaper ? "rgba(15, 23, 42, 0.16)" : "rgba(255, 255, 255, 0.14)");
-      ctx.lineWidth = primary ? 1.25 : 0.9;
-      ctx.stroke();
+      if (isQuiet) {
+        ctx.shadowColor = p.shadowBg;
+        ctx.shadowBlur = 6;
+        ctx.fillStyle = `rgba(${p.labelInk},0.9)`;
+        ctx.fillText(labelText, box.x1 + padX, (box.y1 + box.y2) / 2 + 0.5);
+        ctx.shadowBlur = 0;
+      } else {
+        const rr = 4;
+        ctx.beginPath();
+        ctx.moveTo(box.x1 + rr, box.y1);
+        ctx.lineTo(box.x2 - rr, box.y1);
+        ctx.quadraticCurveTo(box.x2, box.y1, box.x2, box.y1 + rr);
+        ctx.lineTo(box.x2, box.y2 - rr);
+        ctx.quadraticCurveTo(box.x2, box.y2, box.x2 - rr, box.y2);
+        ctx.lineTo(box.x1 + rr, box.y2);
+        ctx.quadraticCurveTo(box.x1, box.y2, box.x1, box.y2 - rr);
+        ctx.lineTo(box.x1, box.y1 + rr);
+        ctx.quadraticCurveTo(box.x1, box.y1, box.x1 + rr, box.y1);
+        ctx.closePath();
 
-      ctx.fillStyle = isPaper ? "#0f131a" : (primary ? "#ffffff" : "rgba(248, 250, 252, 0.88)");
-      ctx.fillText(labelText, box.x1 + 6, (box.y1 + box.y2) / 2 + 0.5);
+        ctx.fillStyle = isPaper ? "rgba(252,251,248,0.95)" : "rgba(6,6,6,0.94)";
+        ctx.fill();
+
+        const borderCol = labelStyle === "active"
+          ? rgba(p.pass, 0.72)
+          : labelStyle === "fail"
+            ? rgba(p.fail, 0.76)
+            : (isPaper ? "rgba(9,9,11,0.18)" : "rgba(255,255,255,0.20)");
+        ctx.strokeStyle = borderCol;
+        ctx.lineWidth = isPrimary ? 1.05 : 0.8;
+        ctx.stroke();
+
+        ctx.fillStyle = labelStyle === "active"
+          ? p.pass
+          : labelStyle === "fail"
+            ? (isPaper ? p.fail : "#ffffff")
+            : p.ink;
+        ctx.fillText(labelText, box.x1 + padX, (box.y1 + box.y2) / 2 + 0.5);
+      }
     }
     ctx.restore();
   }
 
-  /* ---------- 10. UI Rendering: Ribbon, Legend, Blast Banner, Drawer, Palette ---------- */
+  /* ---------- 9. UI Rendering: Ribbon, .hero-key Legend, Blast Pill, #060606 Drawer, Palette ---------- */
+  function statusDotEl(n) {
+    const st = statusInfo(n);
+    if (st.dotKind === "cross") {
+      return svgEl("svg", { width: 9, height: 9, viewBox: "0 0 10 10", "aria-hidden": "true" },
+        svgEl("path", { d: "M2 2l6 6M8 2l-6 6", stroke: st.color, "stroke-width": 1.3, fill: "none" })
+      );
+    }
+    if (st.dotKind === "hollow") return h("span", { class: "fm-pill-dot is-hollow" });
+    if (st.dotKind === "dashed") return h("span", { class: "fm-pill-dot is-dashed" });
+    return h("span", { class: "fm-pill-dot", style: `--c:${st.color}` });
+  }
+
+  function nodeKindDotEl(n) {
+    if (n.k === "resource") return h("span", { class: "fm-pill-dot is-sq" });
+    if (n.k === "repo") return h("span", { class: "fm-pill-dot is-dia" });
+    return statusDotEl(n);
+  }
+
   function checkBadgeEl(n) {
     const st = statusInfo(n);
-    return h("span", { class: `fm-pill ${st.cls}` },
-      h("span", { class: "fm-pill-dot", style: `--c:${st.color}` }),
-      st.label
-    );
+    return h("span", { class: `fm-pill ${st.cls}` }, statusDotEl(n), st.label);
   }
 
   function renderHealthRibbon() {
@@ -1918,16 +2093,16 @@
     el.textContent = "";
     const pills = [
       { key: "", count: COUNTS.total, label: "All", color: "var(--ink-0)" },
-      { key: "live", count: COUNTS.live, label: "Live", color: "var(--st-live)" },
-      { key: "fail", count: COUNTS.fail, label: "Failing", color: "var(--st-fail)", alert: COUNTS.fail > 0 },
-      { key: "never", count: COUNTS.never, label: "Never run", color: "var(--st-never)" },
-      { key: "none", count: COUNTS.none, label: "No check", color: "var(--st-none)", hollow: true },
+      { key: "live", count: COUNTS.live, label: "Passed", color: "var(--pass)" },
+      { key: "fail", count: COUNTS.fail, label: "Failing", color: "var(--fail)", alert: COUNTS.fail > 0 },
+      { key: "never", count: COUNTS.never, label: "Never run", color: "var(--never)" },
+      { key: "none", count: COUNTS.none, label: "No check", color: "var(--nocheck)", hollow: true },
     ];
     for (const p of pills) {
       const pressed = STATE.healthFilter === p.key && !STATE.ownerFilter;
       el.append(h("button", {
         type: "button",
-        class: `fm-kpi${p.alert ? " is-alert" : ""}`,
+        class: `fm-kpi${!p.key ? " is-all" : ""}${p.alert ? " is-alert" : ""}`,
         "aria-pressed": String(pressed),
         onclick: () => {
           stopTourIfInteractive();
@@ -1947,45 +2122,92 @@
     }
   }
 
+  function legendSvgIcon(kind) {
+    const p = pal();
+    if (kind === "pass") {
+      return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+        svgEl("circle", { cx: 6, cy: 6, r: 4.4, fill: p.pass })
+      );
+    }
+    if (kind === "fail") {
+      return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+        svgEl("circle", { cx: 6, cy: 6, r: 4.4, fill: p.fail })
+      );
+    }
+    if (kind === "fail-soft") {
+      return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+        svgEl("circle", { cx: 6, cy: 6, r: 4.4, fill: p.failSoft })
+      );
+    }
+    if (kind === "fail-sq") {
+      return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+        svgEl("rect", { x: 2, y: 2, width: 8, height: 8, fill: p.bg, stroke: p.fail, "stroke-width": 1.4 })
+      );
+    }
+    if (kind === "never") {
+      return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+        svgEl("circle", { cx: 6, cy: 6, r: 4.4, fill: p.never })
+      );
+    }
+    if (kind === "nocheck") {
+      return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+        svgEl("circle", { cx: 6, cy: 6, r: 4.2, fill: p.bg, stroke: p.nocheck, "stroke-width": 1.25 })
+      );
+    }
+    if (kind === "idea") {
+      return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+        svgEl("circle", { cx: 6, cy: 6, r: 4.2, fill: p.bg, stroke: p.nocheck, "stroke-width": 1.25, "stroke-dasharray": "2.4 2.4" })
+      );
+    }
+    if (kind === "retired") {
+      return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+        svgEl("path", { d: "M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8", stroke: p.retired, "stroke-width": 1.3, fill: "none" })
+      );
+    }
+    if (kind === "covered") {
+      return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+        svgEl("circle", { cx: 6, cy: 6, r: 4.2, fill: rgba(p.pass, 0.35) })
+      );
+    }
+    return svgEl("svg", { width: 11, height: 11, viewBox: "0 0 12 12", "aria-hidden": "true" },
+      svgEl("circle", { cx: 6, cy: 6, r: 4.2, fill: p.ink })
+    );
+  }
+
   function renderLegend() {
     const el = $("legend-items");
     el.textContent = "";
-    const isPaper = STATE.theme === "paper";
     const items = [];
-    if (STATE.lens === "areas") {
-      items.push(
-        { label: "runs_on", c: EDGE_COLORS[STATE.theme].runs_on },
-        { label: "depends_on", c: EDGE_COLORS[STATE.theme].depends_on },
-        { label: "shared_path", c: EDGE_COLORS[STATE.theme].shared_path },
-        { label: "in_repo", c: EDGE_COLORS[STATE.theme].in_repo }
-      );
+
+    if (STATE.lens === "starchart") {
+      items.push({ kind: "pass", label: "active" });
     } else if (STATE.lens === "health") {
       items.push(
-        { label: "Live", c: isPaper ? "#158f5a" : "#3dd68c" },
-        { label: "Failing", c: isPaper ? "#dc2638" : "#ff5c66" },
-        { label: "Never run", c: isPaper ? "#c67608" : "#f5a623" },
-        { label: "No check", c: isPaper ? "#647084" : "#6c7689", hollow: true }
+        { kind: "pass", label: "Passed" },
+        { kind: "fail", label: "Failed" },
+        { kind: "never", label: "Never run" },
+        { kind: "nocheck", label: "No check" },
+        { kind: "idea", label: "Idea" }
       );
+      if (COUNTS.retired > 0) items.push({ kind: "retired", label: "Retired" });
     } else if (STATE.lens === "blast") {
       items.push(
-        { label: "Critical hub (25+)", c: isPaper ? "#dc2638" : "#ff5c66" },
-        { label: "Major hub (10+)", c: isPaper ? "#d97706" : "#f5a623" },
-        { label: "Direct hop", c: isPaper ? "#2563eb" : "#5b9dff" },
-        { label: "Transitive cascade", c: isPaper ? "#dc2638" : "#ff5c66" }
+        { kind: "fail-sq", label: "Critical hub (25+)" },
+        { kind: "fail", label: "Direct hop" },
+        { kind: "fail-soft", label: "Via services" },
+        { kind: "white", label: "Transitive" }
       );
     } else {
       items.push(
-        { label: "Failing / Unchecked + Unowned", c: isPaper ? "#dc2638" : "#ff5c66" },
-        { label: "Missing check or owner", c: isPaper ? "#d97706" : "#f5a623" },
-        { label: "Never run / No infra", c: isPaper ? "#ca8a04" : "#f2cf5b" },
-        { label: "Covered", c: isPaper ? "#158f5a" : "#2f8f66" }
+        { kind: "fail", label: "Failing" },
+        { kind: "nocheck", label: "No check" },
+        { kind: "never", label: "Never run" },
+        { kind: "covered", label: "Passed" }
       );
     }
+
     for (const it of items) {
-      el.append(h("span", { class: "fm-legend-item" },
-        h("span", { class: `fm-legend-dot${it.hollow ? " is-hollow" : ""}`, style: `--c:${it.c}` }),
-        it.label
-      ));
+      el.append(h("span", { class: "fm-legend-item" }, legendSvgIcon(it.kind), it.label));
     }
   }
 
@@ -2000,7 +2222,7 @@
         el.append(
           h("span", { class: "fm-blast-pulse" }),
           h("span", { class: "fm-blast-headline" }, b.headline),
-          h("span", { class: "fm-blast-sub" }, b.subline),
+          h("span", { class: "fm-blast-sub" }, `· ${b.subline}`),
           h("button", {
             type: "button",
             class: "fm-blast-exit",
@@ -2008,7 +2230,7 @@
               stopTourIfInteractive();
               setIsolated(false);
             },
-          }, "Exit isolation ×")
+          }, "Exit ×")
         );
         return;
       }
@@ -2019,7 +2241,7 @@
       el.hidden = false;
       el.append(
         h("span", { class: "fm-blast-headline" }, `Filtered by @${STATE.ownerFilter}`),
-        h("span", { class: "fm-blast-sub" }, plural(cnt, "feature", "features")),
+        h("span", { class: "fm-blast-sub" }, `· ${plural(cnt, "feature", "features")}`),
         h("button", {
           type: "button",
           class: "fm-blast-exit",
@@ -2036,8 +2258,9 @@
   }
 
   function renderEgoDiagram(n) {
-    let leftTitle = "Depends on", leftIds = [], leftColor = EDGE_COLORS[STATE.theme].depends_on;
-    let rightTitle = "Runs on", rightIds = [], rightColor = EDGE_COLORS[STATE.theme].runs_on;
+    const p = pal();
+    let leftTitle = "Depends on", leftIds = [];
+    let rightTitle = "Runs on", rightIds = [];
 
     if (n.k === "feature") {
       leftIds = outs(n.id, "depends_on");
@@ -2045,32 +2268,30 @@
       if (!rightIds.length) {
         rightTitle = "Depended on by";
         rightIds = inns(n.id, "depends_on");
-        rightColor = EDGE_COLORS[STATE.theme].shared_path;
       }
     } else if (n.k === "resource") {
       leftTitle = "Depends on";
       leftIds = outs(n.id, "dependencies");
-      leftColor = EDGE_COLORS[STATE.theme].dependencies;
       const b = computeBlast(n.id);
       rightTitle = "Direct features";
       rightIds = [...b.direct].sort();
-      rightColor = EDGE_COLORS[STATE.theme].runs_on;
     } else if (n.k === "repo") {
       leftTitle = "Deploys";
       leftIds = inns(n.id, "deploys_from");
-      leftColor = EDGE_COLORS[STATE.theme].deploys_from;
       rightTitle = "Features";
       rightIds = (REPO_FEATURES.get(n.repo_name || n.name) || []).slice().sort();
-      rightColor = EDGE_COLORS[STATE.theme].in_repo;
     }
 
-    const mkBtn = (id, col) => {
+    const mkBtn = (id) => {
       const target = NODE_BY_ID.get(id);
       if (!target) return null;
+      const ec = target.k === "feature"
+        ? (healthBucket(target) === "fail" ? p.fail : healthBucket(target) === "live" ? p.pass : "var(--rule-strong)")
+        : "var(--rule-strong)";
       return h("button", {
         type: "button",
         class: "fm-ego-node",
-        style: `--ec:${col}`,
+        style: `--ec:${ec}`,
         title: `${target.name} (${target.id})`,
         onclick: () => selectNode(id, { pushHistory: true, fly: true }),
       }, target.name);
@@ -2078,19 +2299,20 @@
 
     const leftCol = h("div", { class: "fm-ego-col" },
       h("span", { class: "fm-ego-head" }, `${leftTitle} (${leftIds.length})`),
-      leftIds.length ? leftIds.slice(0, 4).map((id) => mkBtn(id, leftColor)) : h("span", { class: "fm-ego-empty" }, "None"),
+      leftIds.length ? leftIds.slice(0, 4).map(mkBtn) : h("span", { class: "fm-ego-empty" }, "None"),
       leftIds.length > 4 ? h("span", { class: "fm-ego-empty" }, `+${leftIds.length - 4} more`) : null
     );
     const rightCol = h("div", { class: "fm-ego-col" },
       h("span", { class: "fm-ego-head" }, `${rightTitle} (${rightIds.length})`),
-      rightIds.length ? rightIds.slice(0, 4).map((id) => mkBtn(id, rightColor)) : h("span", { class: "fm-ego-empty" }, "None"),
+      rightIds.length ? rightIds.slice(0, 4).map(mkBtn) : h("span", { class: "fm-ego-empty" }, "None"),
       rightIds.length > 4 ? h("span", { class: "fm-ego-empty" }, `+${rightIds.length - 4} more`) : null
     );
 
+    const accent = nodeSignalAccent(n);
     return h("div", { class: "fm-ego-box" },
       h("div", { class: "fm-ego-grid" },
         leftCol,
-        h("div", { class: "fm-ego-center", style: `--accent:${nodeColor(n)}` }, n.name),
+        h("div", { class: "fm-ego-center", style: `--accent:${accent}` }, n.name),
         rightCol
       )
     );
@@ -2113,18 +2335,50 @@
 
     const blast = computeBlast(n.id);
     const isoLabel = STATE.isolated ? "Isolated · Show all" : "Isolate Blast Radius";
+    const recordLabel = `${n.t} record`;
 
-    // Top action bar
-    const topBar = h("div", { class: "fm-dr-bar" },
-      h("div", { class: "fm-dr-actions" },
+    // Iconic .term-bar (○ ○ ○) micro header accent
+    const termBar = h("div", { class: "fm-term-bar" },
+      h("div", { class: "fm-term-left" },
+        h("span", { class: "fm-term-dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")),
+        h("span", { class: "fm-term-title" }, recordLabel)
+      ),
+      h("div", { class: "fm-term-nav" },
         STATE.drawerHistory.length ? h("button", {
           type: "button",
-          class: "fm-btn-sm",
+          class: "fm-btn-sm fm-btn-icon",
+          title: "Back",
           onclick: () => {
             const prev = STATE.drawerHistory.pop();
             if (prev) selectNode(prev, { pushHistory: false, fly: true });
           },
-        }, "← Back") : null,
+        }, "←") : null,
+        h("button", {
+          type: "button",
+          class: "fm-btn-sm fm-btn-icon",
+          title: "Previous node (↑)",
+          onclick: () => stepSelection(-1),
+        }, "↑"),
+        h("button", {
+          type: "button",
+          class: "fm-btn-sm fm-btn-icon",
+          title: "Next node (↓)",
+          onclick: () => stepSelection(1),
+        }, "↓"),
+        h("button", {
+          type: "button",
+          class: "fm-btn-sm fm-btn-icon",
+          title: "Close inspector (Esc)",
+          onclick: () => {
+            stopTourIfInteractive();
+            closeInspector();
+          },
+        }, "✕")
+      )
+    );
+
+    const actionBar = h("div", { class: "fm-dr-actions" },
+      h("div", { class: "fm-dr-actions-left" },
         h("button", {
           type: "button",
           class: "fm-btn-sm is-blast",
@@ -2138,45 +2392,21 @@
           type: "button",
           class: "fm-btn-sm",
           onclick: () => copyText(n.id, "ID"),
-        }, "Copy ID"),
-        h("button", {
-          type: "button",
-          class: "fm-btn-sm",
-          title: "Previous node (↑)",
-          onclick: () => stepSelection(-1),
-        }, "↑"),
-        h("button", {
-          type: "button",
-          class: "fm-btn-sm",
-          title: "Next node (↓)",
-          onclick: () => stepSelection(1),
-        }, "↓")
+        }, "Copy ID")
       ),
-      h("button", {
-        type: "button",
-        class: "fm-btn-sm",
-        title: "Close inspector (Esc)",
-        onclick: () => {
-          stopTourIfInteractive();
-          closeInspector();
-        },
-      }, "✕")
+      h("span", { class: "mono", style: "font-size:10.5px;color:var(--faint)" }, n.id)
     );
 
     const body = h("div", { class: "fm-dr-body" });
 
-    // Header
+    // Header: status pill + Geist 400 title + description
     const badges = [
-      h("span", { class: "fm-pill" },
-        h("span", { class: "fm-pill-dot", style: `--c:${nodeColor(n)}` }),
-        n.t
-      ),
+      h("span", { class: "fm-pill" }, nodeKindDotEl(n), n.t),
       n.k === "feature"
         ? checkBadgeEl(n)
         : h("span", { class: `fm-pill${n.k === "resource" && blast && blast.featureIds.length >= 20 ? " is-blast-high" : ""}` },
             n.k === "resource" && blast ? blast.headline : (n.status || "active")
           ),
-      h("span", { class: "mono", style: "font-size:11px;color:var(--ink-3)" }, n.id),
     ];
 
     body.append(h("div", { class: "fm-dr-head" },
@@ -2185,10 +2415,10 @@
       n.desc ? h("p", { class: "fm-dr-desc" }, n.desc) : null
     ));
 
-    // Inline 3-column Ego Diagram
+    // Crisp Monochrome 3-Column Ego Diagram
     body.append(renderEgoDiagram(n));
 
-    // Key facts grid
+    // Metadata KV hairline table
     const kv = [];
     const addKv = (label, value) => {
       if (value != null && value !== "" && (!Array.isArray(value) || value.length)) kv.push([label, value]);
@@ -2261,28 +2491,29 @@
         chips.push(h("span", { class: "fm-pill" }, sw));
       }
       body.append(h("section", { class: "fm-dr-sec" },
-        h("h3", null, "Surfaces & entry points", h("span", null, fmt(chips.length))),
+        h("h3", null, "Surfaces", h("span", null, fmt(chips.length))),
         h("div", { class: "fm-chips" }, chips)
       ));
     }
 
-    // Checks & Evidence
+    // Checks & last_check evidence
     if (n.k === "feature") {
       const lc = n.last_check;
       const isFail = lc && lc.result === "fail";
+      const isPass = lc && lc.result === "pass";
       const sec = h("section", { class: "fm-dr-sec" },
         h("h3", null, "Checks & evidence", h("span", null, n.check_runs.length ? plural(n.check_runs.length, "check", "checks") : "none"))
       );
       if (lc) {
-        sec.append(h("div", { class: `fm-check-card${isFail ? " is-fail" : ""}` },
+        sec.append(h("div", { class: `fm-check-card${isFail ? " is-fail" : isPass ? " is-pass" : ""}` },
           h("div", { class: "fm-dr-badges" },
             checkBadgeEl(n),
-            lc.at ? h("span", { class: "mono", style: "font-size:10.5px;color:var(--ink-2)" }, `${relTime(lc.at)} · ${lc.at}`) : null
+            lc.at ? h("span", { class: "mono", style: "font-size:10.5px;color:var(--muted)" }, `${relTime(lc.at)} · ${lc.at}`) : null
           ),
-          lc.by ? h("div", { class: "mono", style: "font-size:11px;color:var(--ink-2)" }, `ran by ${lc.by}`) : null,
+          lc.by ? h("div", { class: "mono", style: "font-size:11px;color:var(--muted)" }, `ran by ${lc.by}`) : null,
           lc.evidence && /^https?:\/\//.test(lc.evidence)
             ? h("a", { class: "fm-link mono", href: lc.evidence, target: "_blank", rel: "noopener noreferrer" }, "View CI evidence ↗")
-            : (lc.evidence ? h("div", { class: "mono", style: "font-size:11px;color:var(--ink-2)" }, lc.evidence) : null)
+            : (lc.evidence ? h("div", { class: "mono", style: "font-size:11px;color:var(--muted)" }, lc.evidence) : null)
         ));
       }
       if (n.check_runs.length) {
@@ -2293,16 +2524,16 @@
           ));
         }
       } else if (!lc) {
-        sec.append(h("p", { style: "margin:0;font-size:12.5px;color:var(--ink-2)" }, "No live end-to-end check or canary registered yet."));
+        sec.append(h("p", { style: "margin:0;font-size:12.5px;color:var(--muted)" }, "Nothing proves this feature yet."));
       }
       body.append(sec);
     }
 
-    // Owned Code Paths
+    // Owned & shared code paths
     if (n.k === "feature" && (n.paths.length || n.shared_paths.length)) {
       if (n.paths.length) {
         body.append(h("section", { class: "fm-dr-sec" },
-          h("h3", null, "Owned code paths", h("span", null, fmt(n.paths.length))),
+          h("h3", null, "Code paths", h("span", null, fmt(n.paths.length))),
           h("ul", { class: "fm-path-list" }, n.paths.map((p) =>
             h("li", null, h("span", { class: "fm-path-repo" }, p.repo), p.prefix)
           ))
@@ -2310,7 +2541,7 @@
       }
       if (n.shared_paths.length) {
         body.append(h("section", { class: "fm-dr-sec" },
-          h("h3", null, "Shared code paths", h("span", null, fmt(n.shared_paths.length))),
+          h("h3", null, "Shared paths", h("span", null, fmt(n.shared_paths.length))),
           h("ul", { class: "fm-path-list" }, n.shared_paths.map((p) =>
             h("li", null, h("span", { class: "fm-path-repo" }, p.repo), p.prefix)
           ))
@@ -2318,7 +2549,6 @@
       }
     }
 
-    // Relationship / Blast Radius lists
     const addRelSection = (title, ids, tagFn) => {
       if (!ids || !ids.length) return;
       const sorted = [...ids].sort((a, b) => (NODE_BY_ID.get(a)?.name || a).localeCompare(NODE_BY_ID.get(b)?.name || b));
@@ -2332,7 +2562,7 @@
             class: "fm-rel-row",
             onclick: () => selectNode(id, { pushHistory: true, fly: true }),
           },
-            h("span", { class: "fm-pill-dot", style: `--c:${nodeColor(tNode)}` }),
+            nodeKindDotEl(tNode),
             h("span", { class: "nm" }, tNode.name),
             tNode.k === "feature" ? checkBadgeEl(tNode) : null,
             tagFn ? h("span", { class: "fm-pill" }, tagFn(id)) : h("span", { class: "fm-pill" }, tNode.t)
@@ -2347,21 +2577,21 @@
       addRelSection("Depended on by", inns(n.id, "depends_on"), (id) => NODE_BY_ID.get(id)?.area || "feature");
     } else if (n.k === "resource" && blast) {
       addRelSection(
-        `Blast radius — ${blast.headline}`,
+        `Blast radius · ${blast.headline}`,
         blast.featureIds,
         (id) => blast.direct.has(id) ? "direct" : blast.viaService.has(id) ? "via service" : "transitive"
       );
-      addRelSection("Upstream services depending on this", [...blast.services]);
+      addRelSection("Upstream services", [...blast.services]);
       addRelSection("Depends on", outs(n.id, "dependencies"));
     } else if (n.k === "repo") {
-      addRelSection("Features in repository", REPO_FEATURES.get(n.repo_name || n.name) || [], (id) => NODE_BY_ID.get(id)?.area || "feature");
-      addRelSection("Services deployed from repo", inns(n.id, "deploys_from"));
+      addRelSection("Features in repo", REPO_FEATURES.get(n.repo_name || n.name) || [], (id) => NODE_BY_ID.get(id)?.area || "feature");
+      addRelSection("Deployed services", inns(n.id, "deploys_from"));
     }
 
-    drawer.append(topBar, body);
+    drawer.append(termBar, actionBar, body);
   }
 
-  /* ---------- 11. Cmd+K Grouped Command Palette ---------- */
+  /* ---------- 10. Cmd+K Grouped Command Palette ---------- */
   let paletteList = [];
 
   function runCommandSearch(q) {
@@ -2377,7 +2607,6 @@
     };
 
     if (!words.length) {
-      // Helpful default suggestions: failing checks + top blast infra + hero features
       for (const f of FAILING_FEATURES.slice(0, 2)) {
         groups.Features.push({ kind: "node", id: f.id, name: f.name, sub: f.id, match: "failing check", node: f });
       }
@@ -2392,20 +2621,13 @@
       return flattenGroups(groups);
     }
 
-    // Features, Services, Repos
     for (const n of NODES) {
-      // Check surface match explicitly first
       if (n.k === "feature") {
         for (const sn of n.surface_names) {
           const sh = `${sn.kind} ${sn.name} ${n.name} ${n.id}`.toLowerCase();
           if (words.every((w) => sh.includes(w)) && sn.name.toLowerCase().includes(words[0])) {
             groups["Commands & Routes"].push({
-              kind: "node",
-              id: n.id,
-              name: sn.name,
-              sub: `${n.name} · ${n.id}`,
-              match: sn.kind,
-              node: n,
+              kind: "node", id: n.id, name: sn.name, sub: `${n.name} · ${n.id}`, match: sn.kind, node: n,
               rank: sn.name.toLowerCase().includes(trimmed) ? 0 : 1,
             });
           }
@@ -2414,12 +2636,7 @@
           const ph = `${p.repo}:${p.prefix}`.toLowerCase();
           if (words.every((w) => ph.includes(w))) {
             groups["Code Paths"].push({
-              kind: "node",
-              id: n.id,
-              name: `${p.repo}:${p.prefix}`,
-              sub: `${n.name} · ${n.id}`,
-              match: "path",
-              node: n,
+              kind: "node", id: n.id, name: `${p.repo}:${p.prefix}`, sub: `${n.name} · ${n.id}`, match: "path", node: n,
               rank: p.prefix.toLowerCase().includes(trimmed) ? 0 : 1,
             });
           }
@@ -2432,27 +2649,20 @@
       const rank = idL === trimmed || nmL === trimmed ? 0 : idL.includes(trimmed) || nmL.startsWith(words[0]) ? 1 : 2;
       const topSurf = n.surface_names[0]?.name || "";
       const item = {
-        kind: "node",
-        id: n.id,
-        name: n.name,
-        sub: n.id,
+        kind: "node", id: n.id, name: n.name, sub: n.id,
         match: n.k === "resource" ? `${n.blastCount} impact` : topSurf,
-        node: n,
-        rank,
+        node: n, rank,
       };
       if (n.k === "feature") groups.Features.push(item);
       else if (n.k === "resource") groups["Services & Infra"].push(item);
       else if (n.k === "repo") groups.Repos.push(item);
     }
 
-    // Owners
     for (const [owner, count] of OWNER_SET.entries()) {
       const oh = `@${owner}`.toLowerCase();
       if (words.every((w) => oh.includes(w.replace(/^@/, "")))) {
         groups.Owners.push({
-          kind: "owner",
-          id: owner,
-          name: `@${owner}`,
+          kind: "owner", id: owner, name: `@${owner}`,
           sub: plural(count, "owned feature", "owned features"),
           match: "filter owner",
           rank: owner === trimmed.replace(/^@/, "") ? 0 : 1,
@@ -2492,7 +2702,6 @@
         lastGroup = it.group;
         box.append(h("div", { class: "fm-pal-group" }, it.group));
       }
-      const dotCol = it.node ? nodeColor(it.node) : "#5b9dff";
       box.append(h("button", {
         type: "button",
         class: `fm-pal-row${idx === STATE.paletteIdx ? " is-active" : ""}`,
@@ -2500,7 +2709,7 @@
         "aria-selected": String(idx === STATE.paletteIdx),
         onclick: () => executePaletteItem(it),
       },
-        h("span", { class: "fm-pill-dot", style: `--c:${dotCol};width:8px;height:8px` }),
+        it.node ? nodeKindDotEl(it.node) : h("span", { class: "fm-pill-dot", style: "--c:var(--ink-0)" }),
         h("span", { class: "fm-pal-main" },
           h("span", { class: "fm-pal-name" }, it.name),
           h("span", { class: "fm-pal-sub" }, it.sub)
@@ -2548,8 +2757,14 @@
     }
   }
 
-  /* ---------- 12. Selection, Lens, Isolation & Theme Actions ---------- */
-  function setLens(lens, animate = true) {
+  /* ---------- 11. Selection, Lens, Isolation & Theme Actions ---------- */
+  function normalizeLens(lens) {
+    if (lens === "areas" || lens === "star-chart" || !lens) return "starchart";
+    return lens;
+  }
+
+  function setLens(rawLens, animate = true) {
+    const lens = normalizeLens(rawLens);
     STATE.lens = lens;
     document.querySelectorAll("#lens-switcher button").forEach((btn) => {
       btn.setAttribute("aria-selected", String(btn.dataset.lens === lens));
@@ -2644,10 +2859,10 @@
     $("theme-icon-sun").hidden = STATE.theme !== "paper";
     renderLegend();
     if (STATE.selectedId) renderDrawer();
+    renderFrame();
   }
 
-  /* ---------- 13. Deterministic Tour API (window.__mapTour) ---------- */
-  // Pick resilient tour targets that shine on Meridian Cloud AND adapt cleanly to any repo!
+  /* ---------- 12. Deterministic Tour API (window.__mapTour) ---------- */
   const TOUR_FEATURE = NODE_BY_ID.get("billing.checkout")
     || FEATURES.slice().sort((a, b) => b.deg - a.deg)[0];
   const TOUR_FAIL = NODE_BY_ID.get("webhooks.retry-delivery")
@@ -2660,13 +2875,13 @@
 
   const TOUR_DURATION = 36;
   const TOUR_BEATS = [
-    { start: 0.0, end: 4.5, id: "overview", title: "Constellation Overview" },
-    { start: 4.5, end: 8.0, id: "search", title: "⌘K Command Palette" },
+    { start: 0.0, end: 4.5, id: "overview", title: "Star Chart Overview" },
+    { start: 4.5, end: 8.0, id: "search", title: "⌘K Command Search" },
     { start: 8.0, end: 13.5, id: "inspect", title: `Inspect ${TOUR_FEATURE?.id || "Feature"}` },
     { start: 13.5, end: 19.0, id: "health", title: "Live Health & Failing Canary" },
     { start: 19.0, end: 26.5, id: "blast", title: `Blast Radius · ${TOUR_BLAST?.id || "Core Infra"}` },
     { start: 26.5, end: 31.5, id: "gaps", title: "Coverage Gaps Lens" },
-    { start: 31.5, end: 36.0, id: "pullback", title: "Full Constellation Pull-Back" },
+    { start: 31.5, end: 36.0, id: "pullback", title: "Full Star-Chart Pull-Back" },
   ];
 
   function beatAt(t) {
@@ -2681,26 +2896,24 @@
     document.body.classList.add("is-tour-seeking");
     CAM.anim = null;
 
-    // Reset transient interactive filters
     STATE.healthFilter = "";
     STATE.ownerFilter = "";
     STATE.hoverId = "";
     $("tooltip").hidden = true;
     STATE.layers = { features: true, resources: true, repos: true, edges: true };
 
-    const fullFit = computeFitCamera(NODES, 0.96, false);
+    const fullFit = computeFitCamera(NODES, 0.95, false);
     const featTarget = TOUR_FEATURE || NODES[0];
     const failTarget = TOUR_FAIL || featTarget;
     const blastTarget = TOUR_BLAST || featTarget;
 
-    // Target camera anchors for each beat
     const inspectScale = clamp(Math.max(fullFit.scale * 2.15, 1.48), 1.25, 2.2);
     const failScale = clamp(Math.max(fullFit.scale * 2.3, 1.6), 1.3, 2.35);
     const blastInfo = blastTarget ? computeBlast(blastTarget.id) : null;
     const blastNodes = blastInfo ? [...blastInfo.nodeSet].map((id) => NODE_BY_ID.get(id)).filter(Boolean) : NODES;
     const blastFit = computeFitCamera(blastNodes, 0.88, true);
 
-    let wantLens = "areas";
+    let wantLens = "starchart";
     let wantSelected = "";
     let wantIsolated = false;
     let wantPalette = false;
@@ -2712,54 +2925,43 @@
     let camOffX = 0;
 
     if (t < 4.5) {
-      // Beat 1: Opening panoramic gentle push-in
       const u = easeOutExpo(t / 4.5);
-      wantLens = "areas";
-      camScale = lerp(fullFit.scale * 0.94, fullFit.scale * 1.04, u);
-      camX = fullFit.x;
-      camY = fullFit.y;
-      camOffX = 0;
+      wantLens = "starchart";
+      camScale = lerp(fullFit.scale * 0.94, fullFit.scale * 1.03, u);
     } else if (t < 8.0) {
-      // Beat 2: Cmd+K Command Palette typing "checkout" and highlighting billing.checkout
       const u = clamp((t - 4.5) / 3.5, 0, 1);
-      wantLens = "areas";
+      wantLens = "starchart";
       wantPalette = true;
       const queryWord = featTarget.id.includes("checkout") ? "checkout" : featTarget.name.slice(0, 8).toLowerCase();
       const chars = Math.round(clamp((t - 4.8) / 1.4, 0, 1) * queryWord.length);
       wantQuery = queryWord.slice(0, chars);
-      camScale = lerp(fullFit.scale * 1.04, fullFit.scale * 1.08, easeOutExpo(u));
-      camX = fullFit.x;
-      camY = fullFit.y;
-      camOffX = 0;
+      camScale = lerp(fullFit.scale * 1.03, fullFit.scale * 1.07, easeOutExpo(u));
     } else if (t < 13.5) {
-      // Beat 3: Inspect billing.checkout + drawer open + glowing light packets
       const u = easeOutExpo(clamp((t - 8.0) / 1.8, 0, 1));
-      wantLens = "areas";
+      wantLens = "starchart";
       wantSelected = featTarget.id;
       camX = lerp(fullFit.x, featTarget.x, u);
       camY = lerp(fullFit.y, featTarget.y, u);
-      camScale = lerp(fullFit.scale * 1.08, inspectScale, u);
+      camScale = lerp(fullFit.scale * 1.07, inspectScale, u);
       camOffX = lerp(0, drawerOffsetFor(true), u);
     } else if (t < 19.0) {
-      // Beat 4: Flip to Health lens -> zoom smoothly onto failing canary
       wantLens = "health";
       if (t < 15.2) {
         const u = easeOutExpo(clamp((t - 13.5) / 1.5, 0, 1));
         wantSelected = "";
         camX = lerp(featTarget.x, fullFit.x, u);
         camY = lerp(featTarget.y, fullFit.y, u);
-        camScale = lerp(inspectScale, fullFit.scale * 1.02, u);
+        camScale = lerp(inspectScale, fullFit.scale * 1.0, u);
         camOffX = lerp(drawerOffsetFor(true), 0, u);
       } else {
         const u = easeOutExpo(clamp((t - 15.2) / 1.9, 0, 1));
         wantSelected = t >= 16.0 ? failTarget.id : "";
         camX = lerp(fullFit.x, failTarget.x, u);
         camY = lerp(fullFit.y, failTarget.y, u);
-        camScale = lerp(fullFit.scale * 1.02, failScale, u);
+        camScale = lerp(fullFit.scale * 1.0, failScale, u);
         camOffX = t >= 16.0 ? lerp(0, drawerOffsetFor(true), easeOutExpo(clamp((t - 16.0) / 0.8, 0, 1))) : 0;
       }
     } else if (t < 26.5) {
-      // Beat 5: Blast Radius lens -> select db-postgres-primary -> shockwave cascade!
       wantLens = "blast";
       wantSelected = blastTarget.id;
       const isoStart = 19.8;
@@ -2771,7 +2973,6 @@
       camScale = lerp(failScale, blastFit.scale, u);
       camOffX = drawerOffsetFor(true);
     } else if (t < 31.5) {
-      // Beat 6: Coverage Gaps lens panoramic glide
       const u = easeOutExpo(clamp((t - 26.5) / 1.8, 0, 1));
       const panU = clamp((t - 26.5) / 5.0, 0, 1);
       wantLens = "gaps";
@@ -2779,21 +2980,19 @@
       wantIsolated = false;
       camX = lerp(blastFit.x, fullFit.x + (panU - 0.5) * 45, u);
       camY = lerp(blastFit.y, fullFit.y, u);
-      camScale = lerp(blastFit.scale, fullFit.scale * 1.04, u);
+      camScale = lerp(blastFit.scale, fullFit.scale * 1.03, u);
       camOffX = lerp(drawerOffsetFor(true), 0, u);
     } else {
-      // Beat 7: Pull back to full Areas hero constellation
       const u = easeOutExpo(clamp((t - 31.5) / 2.6, 0, 1));
-      wantLens = "areas";
+      wantLens = "starchart";
       wantSelected = "";
       wantIsolated = false;
       camX = lerp(fullFit.x + 22, fullFit.x, u);
       camY = fullFit.y;
-      camScale = lerp(fullFit.scale * 1.04, fullFit.scale * 0.96, u);
+      camScale = lerp(fullFit.scale * 1.03, fullFit.scale * 0.95, u);
       camOffX = 0;
     }
 
-    // Apply DOM & state cleanly (only re-rendering drawer/palette when keys change for ultra-fast seeks!)
     const prevLens = STATE.lens;
     const prevSel = STATE.selectedId;
     const prevIso = STATE.isolated;
@@ -2818,7 +3017,6 @@
     if (wantPalette) {
       if (!prevPal || prevQ !== wantQuery) {
         openPalette(wantQuery);
-        // Ensure target feature row is highlighted cleanly
         const matchIdx = paletteList.findIndex((it) => it.id === featTarget.id);
         if (matchIdx >= 0 && matchIdx !== STATE.paletteIdx) {
           STATE.paletteIdx = matchIdx;
@@ -2834,10 +3032,7 @@
     CAM.scale = camScale;
     CAM.offsetX = camOffX;
 
-    // Update interactive tour scrubber HUD if visible
     updateTourBar(t);
-
-    // Synchronous zero-lag frame render
     renderFrame();
 
     const beat = beatAt(t);
@@ -2911,12 +3106,8 @@
     play(fromT) {
       startInteractiveTour(typeof fromT === "number" ? fromT : (STATE.tourTime >= TOUR_DURATION ? 0 : STATE.tourTime));
     },
-    pause() {
-      pauseInteractiveTour();
-    },
-    stop() {
-      stopInteractiveTour();
-    },
+    pause() { pauseInteractiveTour(); },
+    stop() { stopInteractiveTour(); },
     getState() {
       return {
         t: STATE.tourTime,
@@ -2939,20 +3130,25 @@
     counts: COUNTS,
     computeBlast,
     selectNode,
+    closeInspector,
     setLens,
     setIsolated,
     toggleTheme,
     openPalette,
     closePalette,
+    fitConstellation,
+    savePositions,
+    renderFrame,
+    getState: () => ({ ...STATE }),
   };
 
-  /* ---------- 14. Pointer, Wheel & Keyboard Interactions ---------- */
+  /* ---------- 13. Pointer, Wheel & Keyboard Interactions ---------- */
   function hitTest(mx, my) {
     const focus = computeActiveFocus();
     const list = focus && focus.mode === "blast"
       ? visibleNodes().filter((n) => focus.set.has(n.id))
       : visibleNodes();
-    const scaleFactor = clamp(Math.pow(CAM.scale, 0.55), 0.72, 1.85);
+    const scaleFactor = clamp(Math.pow(CAM.scale, 0.52), 0.74, 1.80);
     let best = null;
     let bestD = 20;
     for (const n of list) {
@@ -2987,9 +3183,9 @@
       h("div", { class: "fm-tip-id" }, node.id),
       h("div", { class: "fm-tip-meta" }, meta)
     );
-    const maxRight = STATE.selectedId && viewW > 720 ? viewW - 492 : viewW - 20;
+    const maxRight = STATE.selectedId && viewW > 760 ? viewW - 492 : viewW - 20;
     const tx = clamp(mx + 16, 14, Math.max(14, maxRight - 300));
-    const ty = clamp(my + 16, 66, viewH - 110);
+    const ty = clamp(my + 16, 62, viewH - 110);
     tip.style.left = `${tx}px`;
     tip.style.top = `${ty}px`;
   }
@@ -2999,13 +3195,7 @@
     if (e.button !== 0) return;
     stopTourIfInteractive();
     CAM.anim = null;
-    drag = {
-      startX: e.clientX,
-      startY: e.clientY,
-      camX: CAM.x,
-      camY: CAM.y,
-      moved: false,
-    };
+    drag = { startX: e.clientX, startY: e.clientY, camX: CAM.x, camY: CAM.y, moved: false };
     canvas.setPointerCapture(e.pointerId);
   });
 
@@ -3034,11 +3224,8 @@
     canvas.classList.remove("is-dragging");
     if (drag && !drag.moved) {
       const hit = hitTest(e.clientX, e.clientY);
-      if (hit) {
-        selectNode(hit.id, { pushHistory: true, fly: true });
-      } else if (STATE.selectedId) {
-        closeInspector(true);
-      }
+      if (hit) selectNode(hit.id, { pushHistory: true, fly: true });
+      else if (STATE.selectedId) closeInspector(true);
     }
     drag = null;
   });
@@ -3056,10 +3243,9 @@
     CAM.anim = null;
     const [wx, wy] = screenToWorld(e.clientX, e.clientY);
     const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
-    const nextScale = clamp(CAM.scale * factor, 0.22, 6.5);
-    CAM.scale = nextScale;
+    CAM.scale = clamp(CAM.scale * factor, 0.22, 6.5);
     const cx = viewW / 2 + CAM.offsetX;
-    const cy = viewH / 2 + 12;
+    const cy = viewH / 2 + 16;
     CAM.x = wx - (e.clientX - cx) / CAM.scale;
     CAM.y = wy - (e.clientY - cy) / CAM.scale;
   }, { passive: false });
@@ -3070,7 +3256,7 @@
     STATE.healthFilter = "";
     STATE.ownerFilter = "";
     closeInspector(false);
-    setLens("areas", false);
+    setLens("starchart", false);
     renderHealthRibbon();
     renderBlastBanner();
     fitConstellation(true);
@@ -3130,7 +3316,6 @@
 
   $("theme-toggle").addEventListener("click", toggleTheme);
 
-  // Command palette events
   $("palette-scrim").addEventListener("click", (e) => {
     if (e.target === e.currentTarget) closePalette();
   });
@@ -3161,7 +3346,6 @@
     }
   });
 
-  // Global keyboard shortcuts
   document.addEventListener("keydown", (e) => {
     const inInput = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -3185,7 +3369,7 @@
       if (STATE.isolated) { setIsolated(false); return; }
       if (STATE.selectedId) { closeInspector(true); return; }
     }
-    if (e.key === "1") { stopTourIfInteractive(); setLens("areas", true); return; }
+    if (e.key === "1") { stopTourIfInteractive(); setLens("starchart", true); return; }
     if (e.key === "2") { stopTourIfInteractive(); setLens("health", true); return; }
     if (e.key === "3") { stopTourIfInteractive(); setLens("blast", true); return; }
     if (e.key === "4") { stopTourIfInteractive(); setLens("gaps", true); return; }
@@ -3197,7 +3381,7 @@
     }
   });
 
-  /* ---------- 15. Resize & Main 60fps Loop ---------- */
+  /* ---------- 14. Resize & Main 60fps Loop ---------- */
   function resize() {
     viewW = window.innerWidth;
     viewH = window.innerHeight;
@@ -3212,14 +3396,12 @@
 
   window.addEventListener("resize", resize);
 
-  // Initial mount
   renderHealthRibbon();
   renderLegend();
   resize();
-  fitConstellation(false, 0.96);
+  fitConstellation(false, 0.95);
   renderFrame();
 
-  // Continuous 60fps animation loop (pauses decorative FX automatically on prefers-reduced-motion)
   let lastFrameWall = performance.now();
   function tick(now) {
     const dt = Math.min(0.05, Math.max(0, (now - lastFrameWall) / 1000));
