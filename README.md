@@ -1,6 +1,6 @@
 # feature-map
 
-[![Release](https://img.shields.io/github/v/release/coreyepstein/feature-map?style=flat-square&color=3dd68c)](https://github.com/coreyepstein/feature-map/releases/tag/v0.1.0)
+[![Release](https://img.shields.io/github/v/release/coreyepstein/feature-map?style=flat-square&color=3dd68c)](https://github.com/coreyepstein/feature-map/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/coreyepstein/feature-map/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/coreyepstein/feature-map/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Live Demo](https://img.shields.io/badge/live%20demo-Meridian%20Cloud-5b9dff?style=flat-square)](https://coreyepstein.github.io/feature-map/)
@@ -37,7 +37,7 @@ brew install coreyepstein/tap/feature-map
 curl -fsSL https://raw.githubusercontent.com/coreyepstein/feature-map/main/scripts/install.sh | bash
 ```
 
-Downloads the release tarball from GitHub Releases, verifies its SHA-256 checksum against `SHA256SUMS.txt`, and installs `feature-map` into `~/.local/bin` (override with `FEATURE_MAP_INSTALL_DIR=/usr/local/bin` or `FEATURE_MAP_VERSION=v0.1.0`).
+Downloads the release tarball from GitHub Releases, verifies its SHA-256 checksum against `SHA256SUMS.txt`, and installs `feature-map` into `~/.local/bin` (override with `FEATURE_MAP_INSTALL_DIR=/usr/local/bin` or `FEATURE_MAP_VERSION=v0.1.1`).
 
 ### Windows (PowerShell)
 
@@ -84,7 +84,7 @@ feature-map view --open                     # Open interactive graph viewer on l
 
 Planted inside a shared harness workspace, the map keeps structured product knowledge outside individual code repos and grows with your team over time. Your harness's hooks, MCP tools, narrow real-use checks, production telemetry, deploy events, and user feedback can all read from and write back to the same feature records in flow.
 
-Explore **[HQ (hqforwork.com)](https://hqforwork.com)** and browse packs in the **[HQ Pack Marketplace](https://hqforwork.com/marketplace)**, where the Feature Map pack for HQ is on the marketplace track.
+Explore **[HQ (hqforwork.com)](https://hqforwork.com)** or install the **[Feature Map pack for HQ](https://hqforwork.com/packs/feature-map)** in the **[HQ Pack Marketplace](https://hqforwork.com/marketplace)**.
 
 ## Interactive Graph Viewer
 
@@ -98,7 +98,7 @@ Explore **[HQ (hqforwork.com)](https://hqforwork.com)** and browse packs in the 
 feature-map view --open
 ```
 
-Launches a local HTTP server bound strictly to `127.0.0.1` (with `Host` header validation rejecting non-localhost requests with `403`). Renders features, optional infrastructure resources (`.feature-map/resources/*.yaml`), repositories, and typed edges (`depends_on`, `dependencies`, `runs_on`, `in_repo`, `deploys_from`, `shared_path`) in an interactive Obsidian / Paper constellation UI with `⌘K` search, Blast Radius shockwave tracing, Health and Coverage Gaps lenses, and a guided tour — fully offline with bundled Graphology + Sigma assets and zero CDN requests.
+Launches a local HTTP server bound strictly to `127.0.0.1` (with `Host` header validation rejecting non-localhost requests with `403`). Renders features, optional infrastructure resources (`.feature-map/resources/*.yaml`), repositories, and typed edges (`depends_on`, `dependencies`, `runs_on`, `in_repo`, `deploys_from`, `shared_path`) in a Monochrome Swiss Star-Chart / Paper UI with `⌘K` search, Blast Radius shockwave tracing, Health and Coverage Gaps lenses, and a guided tour — fully offline with bundled Graphology + Sigma assets and zero CDN requests.
 
 Options: `--port <n>` (`0` picks an ephemeral port and prints it), `--open`, `--title "<name>"`.
 
