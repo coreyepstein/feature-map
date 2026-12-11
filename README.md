@@ -1,4 +1,6 @@
 # feature-map
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-coreyepstein-feature-map-0c46e104/badge.svg)](https://www.tensorblock.co/mcp/servers/github-coreyepstein-feature-map-0c46e104)
+
 
 [![Release](https://img.shields.io/github/v/release/coreyepstein/feature-map?style=flat-square&color=3dd68c)](https://github.com/coreyepstein/feature-map/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/coreyepstein/feature-map/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/coreyepstein/feature-map/actions/workflows/ci.yml)
