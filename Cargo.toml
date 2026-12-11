@@ -8,6 +8,7 @@ homepage = "https://github.com/coreyepstein/feature-map"
 description = "Plain-markdown feature map, in-process AI agent hooks, MCP server, and local graph viewer for single- and multi-repo codebases."
 keywords = ["cli", "developer-tools", "mcp", "architecture", "ai-agents"]
 categories = ["command-line-utilities", "development-tools"]
+exclude = ["docs/", "scripts/", ".github/", "server.json"]
 
 [lib]
 name = "feature_map"

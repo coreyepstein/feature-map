@@ -78,6 +78,14 @@ feature-map overlaps                        # Find paths claimed by more than on
 feature-map view --open                     # Open interactive graph viewer on localhost
 ```
 
+## Plant it in a filesystem harness
+
+`feature-map` works standalone in any git repo, and it is also built to serve as a lightweight, open-source seed inside a filesystem-based agent harness like **[HQ (hqforwork.com)](https://hqforwork.com)**.
+
+Planted inside a shared harness workspace, the map keeps structured product knowledge outside individual code repos and grows with your team over time. Your harness's hooks, MCP tools, narrow real-use checks, production telemetry, deploy events, and user feedback can all read from and write back to the same feature records in flow.
+
+Explore **[HQ (hqforwork.com)](https://hqforwork.com)** and browse packs in the **[HQ Pack Marketplace](https://hqforwork.com/marketplace)**, where the Feature Map pack for HQ is on the marketplace track.
+
 ## Interactive Graph Viewer
 
 <p align="center">
